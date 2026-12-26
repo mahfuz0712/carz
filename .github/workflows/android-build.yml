@@ -27,7 +27,6 @@ jobs:
     outputs:
       publish: ${{ steps.release.outputs.publish }}
       version: ${{ steps.meta.outputs.version }}
-      slug: ${{ steps.meta.outputs.slug }}
     steps:
       - uses: actions/checkout@v4
 
@@ -136,18 +135,20 @@ jobs:
     concurrency: release-${{ needs.build.outputs.version }}
     env:
       VERSION: ${{ needs.build.outputs.version }}
-      SLUG: ${{ needs.build.outputs.slug }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.build.outputs.slug }}-${{ needs.build.outputs.version }}-release
+          # The app slug matches a signing secret's value, so GitHub drops it from job outputs.
+          pattern: '*-${{ needs.build.outputs.version }}-release'
+          merge-multiple: true
 
       - name: Tag and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk="$SLUG-arm64-v8a-$VERSION.apk"
-          mv "$SLUG-$VERSION-release.apk" "$apk"
+          built=$(ls ./*-"$VERSION"-release.apk)
+          apk="${built%-"$VERSION"-release.apk}-arm64-v8a-$VERSION.apk"
+          mv "$built" "$apk"
           gh release create "$VERSION" "$apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
