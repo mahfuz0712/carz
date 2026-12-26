@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,24 +95,28 @@ fun HudButton(
     modifier: Modifier = Modifier,
     color: Color = Palette.cyan,
     selected: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val shape = HudShape(8.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // Focus is how a gamepad or keyboard shows where it is.
+    val focused by interaction.collectIsFocusedAsState()
+    val tint = if (enabled) color else Palette.dim
     Box(
         modifier
-            .background(color.copy(alpha = if (pressed || selected) 0.28f else 0.07f), shape)
-            .border(1.dp, color.copy(alpha = if (selected) 1f else 0.6f), shape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .background(tint.copy(alpha = if (pressed || selected || focused) 0.30f else 0.07f), shape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Palette.text else tint.copy(alpha = if (selected) 1f else 0.6f), shape)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        HudText(label, color = color, size = 14.sp, bold = true)
+        HudText(label, color = tint, size = 14.sp, bold = true)
     }
 }
 
-/** Black grid with a moving scan line. */
+/** Night-city skyline behind a grid with a moving scan line. */
 @Composable
 fun HudBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val transition = rememberInfiniteTransition(label = "scan")
@@ -125,6 +130,18 @@ fun HudBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit
         modifier
             .background(Palette.bg)
             .drawBehind {
+                val tower = size.width / 16f
+                for (i in 0 until 16) {
+                    val tall = size.height * (0.18f + 0.30f * ((i * 7) % 5) / 4f)
+                    val top = size.height - tall
+                    drawRect(Palette.panel.copy(alpha = 0.55f), Offset(i * tower, top), Size(tower * 0.86f, tall))
+                    val neon = if (i % 4 == 1) Color(0xFFFF3D5A) else Palette.cyan
+                    drawRect(neon.copy(alpha = 0.45f), Offset(i * tower, top), Size(tower * 0.86f, 2.dp.toPx()))
+                    for (row in 1..6) {
+                        val at = i * tower + tower * (0.12f + 0.18f * ((i + row) % 3))
+                        drawRect(neon.copy(alpha = 0.18f), Offset(at, top + row * 16.dp.toPx()), Size(tower * 0.14f, 4.dp.toPx()))
+                    }
+                }
                 val step = 28.dp.toPx()
                 var x = 0f
                 while (x < size.width) {

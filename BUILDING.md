@@ -11,10 +11,10 @@ metadata.json          name and version (single source of truth)
 buildSrc/              metadata parser used by Gradle, with tests
 app/src/main/java/com/mux/carz/
   core/                fixed-step clock, touch layout
-  game/                cars, tracks, physics, collision, AI, race, scoring (no Android imports)
+  game/                cars, levels, progress, physics, collision, AI, race, scoring (no Android imports)
   rendering/           road, car, HUD painters and the game view
   audio/               synthesiser and mixer thread
-  data/                settings and records
+  data/                settings, progress and records
   ui/                  theme, HUD components, screens
 app/src/test/          unit tests
 ```

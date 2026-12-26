@@ -1,7 +1,5 @@
 package com.mux.carz.core
 
-import com.mux.carz.game.DriveInput
-
 enum class Control { LEFT, RIGHT, GAS, BRAKE, NITRO, PAUSE }
 
 data class Zone(val left: Float, val top: Float, val right: Float, val bottom: Float) {
@@ -11,19 +9,23 @@ data class Zone(val left: Float, val top: Float, val right: Float, val bottom: F
 }
 
 /** On-screen control positions for a landscape view of the given size. */
-class TouchLayout(width: Float, height: Float, private val autoThrottle: Boolean) {
+class TouchLayout(width: Float, height: Float, autoThrottle: Boolean, mode: ControlMode = ControlMode.BUTTONS) {
     private val u = height / 100f
     private val margin = 5f * u
 
     val zones: Map<Control, Zone> = buildMap {
         val big = 24f * u
         val bottom = height - margin
-        put(Control.LEFT, Zone(margin, bottom - big, margin + big, bottom))
-        put(Control.RIGHT, Zone(margin + big + 3f * u, bottom - big, margin + 2 * big + 3f * u, bottom))
+        val arrows = mode == ControlMode.BUTTONS
+        val pedals = mode == ControlMode.BUTTONS || mode == ControlMode.GYRO
+        if (arrows) put(Control.LEFT, Zone(margin, bottom - big, margin + big, bottom))
+        if (arrows) put(Control.RIGHT, Zone(margin + big + 3f * u, bottom - big, margin + 2 * big + 3f * u, bottom))
         val right = width - margin
         val pedal = Zone(right - big, bottom - big, right, bottom)
         val second = Zone(right - 2 * big - 3f * u, bottom - big, right - big - 3f * u, bottom)
-        if (autoThrottle) {
+        if (!pedals) {
+            // Mouse and gamepad drive from their own buttons.
+        } else if (autoThrottle) {
             put(Control.BRAKE, pedal)
             put(Control.NITRO, second)
         } else {
@@ -35,11 +37,4 @@ class TouchLayout(width: Float, height: Float, private val autoThrottle: Boolean
     }
 
     fun hit(x: Float, y: Float): Control? = zones.entries.firstOrNull { it.value.contains(x, y) }?.key
-
-    fun input(held: Set<Control>): DriveInput = DriveInput(
-        steer = (if (Control.RIGHT in held) 1f else 0f) - (if (Control.LEFT in held) 1f else 0f),
-        throttle = autoThrottle || Control.GAS in held,
-        brake = Control.BRAKE in held,
-        nitro = Control.NITRO in held
-    )
 }

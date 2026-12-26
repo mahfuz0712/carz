@@ -6,7 +6,8 @@ enum class RacePhase { COUNTDOWN, RACING, FINISHED }
 
 enum class RaceEvent { COUNT, GO, CRASH, LAP, FINISH }
 
-class Race(val track: Track, playerSpec: CarSpec) {
+class Race(val level: Level, playerSpec: CarSpec) {
+    val track: Track = level.track
     val player = Car(playerSpec, isPlayer = true)
     private val drivers: List<AiDriver> = buildDrivers()
     val cars: List<Car> = listOf(player) + drivers.map { it.car }
@@ -27,9 +28,11 @@ class Race(val track: Track, playerSpec: CarSpec) {
         private set
 
     private var lapStartedAt = 0f
+    private var driven = 0f
     private var lapsDone = 0
     private var touching = emptySet<Car>()
-    private val events = ArrayList<RaceEvent>()
+    // The first beep ("3") is queued up front; "2" and "1" follow from update().
+    private val events = arrayListOf(RaceEvent.COUNT)
 
     /** Lap number shown to the player, starting at 1. */
     val lap: Int get() = (lapsDone + 1).coerceAtMost(track.laps)
@@ -55,6 +58,13 @@ class Race(val track: Track, playerSpec: CarSpec) {
 
     fun resume() {
         paused = false
+    }
+
+    /** Seconds of real driving since the last call; these are what earn coins. */
+    fun collectDriving(): Float {
+        val seconds = driven
+        driven = 0f
+        return seconds
     }
 
     fun drainEvents(): List<RaceEvent> {
@@ -86,6 +96,8 @@ class Race(val track: Track, playerSpec: CarSpec) {
 
     private fun race(input: DriveInput, dt: Float) {
         time += dt
+        // A parked car earns nothing.
+        if (phase == RacePhase.RACING && player.speed >= MIN_EARNING_SPEED) driven += dt
         VehiclePhysics.step(player, input, track.curveAt(player.distance), dt)
         for (driver in drivers) {
             val choice = driver.decide(track, cars, player.distance)
@@ -133,14 +145,19 @@ class Race(val track: Track, playerSpec: CarSpec) {
     }
 
     private fun buildDrivers(): List<AiDriver> {
-        val colors = intArrayOf(
-            0xFF1E5BFF.toInt(), 0xFFFF5252.toInt(), 0xFF38FFC0.toInt(),
-            0xFFFFD54A.toInt(), 0xFF8FB8C8.toInt()
-        )
+        val looks = CarCatalog.cars.filter { it.unlockLevel <= level.number + 4 }.takeLast(OPPONENTS + 1)
+            .filter { it.id != player.spec.id }
         val lanes = floatArrayOf(-3.5f, 3.5f, 0f, -3.5f, 3.5f)
         return List(OPPONENTS) { i ->
-            val spec = CarCatalog.cars[i % CarCatalog.cars.size]
-            val car = Car(spec, isPlayer = false, color = colors[i])
+            // Rival speed follows the level, not the showroom model they are driving.
+            val spec = looks[i % looks.size].copy(
+                topSpeed = level.rivalSpeed,
+                acceleration = 15f + level.number * 0.2f,
+                braking = 32f,
+                handling = 12f,
+                nitroBoost = 1.2f
+            )
+            val car = Car(spec, isPlayer = false)
             car.distance = 10f + i * 9f
             car.x = lanes[i]
             AiDriver(car, skill = 0.86f + i * 0.022f, homeLane = lanes[i])
@@ -149,6 +166,7 @@ class Race(val track: Track, playerSpec: CarSpec) {
 
     companion object {
         const val OPPONENTS = 5
+        const val MIN_EARNING_SPEED = 10f
         const val COUNTDOWN_SECONDS = 3f
     }
 }
