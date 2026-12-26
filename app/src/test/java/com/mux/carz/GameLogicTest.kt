@@ -9,7 +9,12 @@ import com.mux.carz.game.Race
 import com.mux.carz.game.RaceEvent
 import com.mux.carz.game.RacePhase
 import com.mux.carz.game.Scoring
-import com.mux.carz.game.TrackCatalog
+import com.mux.carz.game.Levels
+import com.mux.carz.game.Progress
+import com.mux.carz.core.Control
+import com.mux.carz.core.ControlMode
+import com.mux.carz.core.ControlState
+import com.mux.carz.core.PadButton
 import com.mux.carz.game.VehiclePhysics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -81,7 +86,7 @@ class VehiclePhysicsTest {
 }
 
 class CollisionTest {
-    private val track = TrackCatalog.tracks.first()
+    private val track = Levels.get(1).track
     private fun car(distance: Float, x: Float, speed: Float) =
         Car(CarCatalog.cars.first(), isPlayer = false).also { it.distance = distance; it.x = x; it.speed = speed }
 
@@ -110,7 +115,7 @@ class CollisionTest {
 }
 
 class RaceTest {
-    private fun race() = Race(TrackCatalog.tracks.first(), CarCatalog.cars.first())
+    private fun race() = Race(Levels.get(1), CarCatalog.cars.first())
     private fun Race.run(input: DriveInput, seconds: Float) {
         repeat((seconds / DT).toInt()) { update(input, DT) }
     }
@@ -137,39 +142,117 @@ class RaceTest {
         assertTrue(race.player.distance > distance)
     }
 
-    /** A simple autopilot completes all laps, which proves every track can be finished. */
-    @Test fun everyTrackCanBeFinished() {
-        for (track in TrackCatalog.tracks) {
-            val race = Race(track, CarCatalog.cars.first())
-            var steps = 0
-            while (race.phase != RacePhase.FINISHED && steps++ < 60 * 600) {
-                val car = race.player
-                val steer = (-car.x / 1.5f + track.curveAt(car.distance) * 0.15f).coerceIn(-1f, 1f)
-                race.update(DriveInput(steer = steer, throttle = true), DT)
+    private fun finish(race: Race) {
+        var steps = 0
+        while (race.phase != RacePhase.FINISHED && steps++ < 60 * 600) {
+            val car = race.player
+            // Steer round a slower car ahead, as a player would.
+            val blocker = race.cars.firstOrNull {
+                it !== car && race.track.gap(car.distance, it.distance) in 0f..30f && abs(it.x - car.x) < 2.6f
             }
-            assertEquals(track.name, RacePhase.FINISHED, race.phase)
-            assertNotNull(race.result)
-            assertNotNull(race.bestLap)
-            assertTrue(race.position in 1..Race.OPPONENTS + 1)
+            val lane = when {
+                blocker == null -> car.x.coerceIn(-3f, 3f)
+                blocker.x > 0f -> blocker.x - 3.4f
+                else -> blocker.x + 3.4f
+            }
+            val steer = ((lane - car.x) + race.track.curveAt(car.distance) * 0.15f).coerceIn(-1f, 1f)
+            race.update(DriveInput(steer = steer, throttle = true, nitro = true), DT)
         }
+    }
+
+    /** Proves every level can be passed with the best car open at that level. */
+    @Test fun everyLevelCanBePassed() {
+        for (level in Levels.all) {
+            val race = Race(level, CarCatalog.cars.last { it.unlockLevel <= level.number })
+            finish(race)
+            assertEquals(level.name, RacePhase.FINISHED, race.phase)
+            assertTrue("${level.number} finished P${race.position}", race.position <= Levels.PASS_POSITION)
+        }
+    }
+
+    /** Coins must never be a wall: the free car can pass the early levels. */
+    @Test fun starterCarPassesEarlyLevels() {
+        for (number in 1..8) {
+            val race = Race(Levels.get(number), CarCatalog.cars.first())
+            finish(race)
+            assertTrue("$number finished P${race.position}", race.position <= Levels.PASS_POSITION)
+        }
+    }
+
+    @Test fun onlyRealDrivingEarnsTime() {
+        val race = race()
+        race.run(DriveInput(), 10f)
+        assertEquals(0f, race.collectDriving(), 0f)
+        race.run(DriveInput(throttle = true), 5f)
+        assertTrue(race.collectDriving() > 3f)
+        assertEquals(0f, race.collectDriving(), 0f)
+    }
+}
+
+class ProgressTest {
+    @Test fun oneCoinPerFullMinute() {
+        var progress = Progress().drive(59f)
+        assertEquals(0, progress.coins)
+        progress = progress.drive(1.5f)
+        assertEquals(1, progress.coins)
+        assertEquals(3, progress.drive(120f).coins)
+    }
+
+    @Test fun buyingNeedsBothLevelAndCoins() {
+        val car = CarCatalog.byId("kite")
+        assertEquals(Progress(coins = 100), Progress(coins = 100).buy(car))
+        assertEquals(0, Progress(coins = car.price, unlockedLevel = car.unlockLevel).buy(car).coins)
+        val poor = Progress(coins = car.price - 1, unlockedLevel = car.unlockLevel)
+        assertEquals(poor, poor.buy(car))
+    }
+
+    @Test fun passingUnlocksTheNextLevel() {
+        assertEquals(1, Progress().complete(1, 4).unlockedLevel)
+        val won = Progress().complete(1, 1)
+        assertEquals(2, won.unlockedLevel)
+        assertEquals(3, won.complete(1, 3).stars[1])
+    }
+}
+
+class ControlStateTest {
+    @Test fun onlyTheChosenModeSteers() {
+        val state = ControlState(ControlMode.GYRO)
+        state.touch = setOf(Control.LEFT)
+        state.tiltSteer = 0.5f
+        assertEquals(0.5f, state.input().steer, 0f)
+        state.mode = ControlMode.BUTTONS
+        assertEquals(-1f, state.input().steer, 0f)
+        state.mode = ControlMode.GAMEPAD
+        state.pad += PadButton.GAS
+        state.pad += PadButton.RIGHT
+        assertEquals(1f, state.input().steer, 0f)
+        assertTrue(state.input().throttle)
+    }
+
+    @Test fun tiltFlipsWithTheLandscapeSide() {
+        assertTrue(ControlState.tiltSteer(9f, 3f, 1, 1f) > 0f)
+        assertTrue(ControlState.tiltSteer(-9f, 3f, 3, 1f) < 0f)
+        assertEquals(0f, ControlState.tiltSteer(9f, 0.2f, 1, 1f), 0f)
     }
 }
 
 class ScoringTest {
-    private val track = TrackCatalog.tracks.first()
+    private val track = Levels.get(1).track
 
     @Test fun betterPlaceAndCleanDrivingScoreMore() {
-        val win = Scoring.score(1, 100f, 0, track)
-        assertTrue(win.total > Scoring.score(3, 100f, 0, track).total)
-        assertTrue(win.total > Scoring.score(1, 100f, 5, track).total)
-        assertTrue(win.total > Scoring.score(1, 130f, 0, track).total)
+        val par = track.length * track.laps / 50f
+        val quick = par - 20f
+        val win = Scoring.score(1, quick, 0, track)
+        assertTrue(win.total > Scoring.score(3, quick, 0, track).total)
+        assertTrue(win.total > Scoring.score(1, quick, 5, track).total)
+        assertTrue(win.total > Scoring.score(1, quick + 10f, 0, track).total)
     }
 
     @Test fun bonusesNeverGoNegative() {
         val slow = Scoring.score(6, 10_000f, 99, track)
         assertEquals(0, slow.time)
         assertEquals(0, slow.clean)
-        assertEquals(800, slow.total)
+        assertEquals(800, slow.total) // level 1 has a multiplier of 1
     }
 }
 
@@ -183,19 +266,10 @@ class FixedStepClockTest {
 }
 
 class TouchLayoutTest {
-    @Test fun heldControlsBecomeDriveInput() {
-        val layout = com.mux.carz.core.TouchLayout(2000f, 1000f, autoThrottle = false)
-        val gas = layout.zones.getValue(com.mux.carz.core.Control.GAS)
-        assertEquals(com.mux.carz.core.Control.GAS, layout.hit(gas.cx, gas.cy))
-        val input = layout.input(setOf(com.mux.carz.core.Control.LEFT, com.mux.carz.core.Control.GAS))
-        assertEquals(-1f, input.steer, 0f)
-        assertTrue(input.throttle && !input.brake)
-    }
-
     @Test fun controlsNeverOverlapOnSmallOrWideScreens() {
         for ((w, h) in listOf(1280f to 720f, 2400f to 1080f, 1920f to 1200f)) {
-            for (auto in listOf(true, false)) {
-                val zones = com.mux.carz.core.TouchLayout(w, h, auto).zones.values.toList()
+            for (mode in ControlMode.entries) for (auto in listOf(true, false)) {
+                val zones = com.mux.carz.core.TouchLayout(w, h, auto, mode).zones.values.toList()
                 for (i in zones.indices) for (j in i + 1 until zones.size) {
                     val a = zones[i]; val b = zones[j]
                     assertTrue(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)

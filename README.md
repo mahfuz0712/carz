@@ -1,14 +1,15 @@
 # Carz
 
-An offline arcade racing game for Android with a neon HUD look. Pick a car, pick a circuit and beat five rivals over three laps.
+An offline arcade racing game for Android with a neon HUD look. Climb through the night city, beat five rivals and build your garage.
 
 ## What it is for
-Quick races with no account, no ads, no internet and no permissions. A race takes a few minutes, and your best score and time are kept for each track.
+Quick races with no account, no ads, no internet and no permissions. A race takes a few minutes, and your best score and time are kept for each level.
 
 ## What you get
-- 4 cars with different speed, acceleration, grip and braking
-- 3 tracks: Neon Loop (easy), Harbor Run (medium), Apex Grid (hard)
-- Steering, gas, brake and nitro, with optional auto-accelerate
+- 25 levels across 5 night-city districts; finish in the top 3 to open the next one
+- 16 original cyberpunk cars that unlock as you advance
+- Gold coins: 1 for every minute you actually drive, spent on new cars
+- Controls of your choice: on-screen arrows, gyroscope tilt, mouse or gamepad
 - Music and sound effects, pause and restart
 
 ## How to install

@@ -10,7 +10,6 @@ data class Section(val metres: Int, val curve: Float)
 class Track(
     val id: String,
     val name: String,
-    val difficulty: String,
     val scoreMultiplier: Float,
     val laps: Int,
     sections: List<Section>
@@ -51,32 +50,3 @@ class Track(
     }
 }
 
-object TrackCatalog {
-    val tracks = listOf(
-        Track(
-            "neon", "NEON LOOP", "EASY", 1.0f, 3,
-            listOf(
-                Section(350, 0f), Section(300, 2f), Section(250, 0f), Section(300, 2.5f),
-                Section(350, 0f), Section(250, -2f), Section(200, 0f)
-            )
-        ),
-        Track(
-            "harbor", "HARBOR RUN", "MEDIUM", 1.25f, 3,
-            listOf(
-                Section(300, 0f), Section(250, 3.5f), Section(150, -3f), Section(350, 0f),
-                Section(300, -3.5f), Section(200, 0f), Section(300, 4f), Section(250, 0f),
-                Section(200, -2f), Section(150, 0f)
-            )
-        ),
-        Track(
-            "apex", "APEX GRID", "HARD", 1.5f, 3,
-            listOf(
-                Section(250, 0f), Section(200, 5f), Section(150, -5f), Section(150, 4.5f),
-                Section(300, 0f), Section(300, -5.5f), Section(150, 0f), Section(200, 4f),
-                Section(150, -4f), Section(400, 0f), Section(250, 5f), Section(150, 0f)
-            )
-        )
-    )
-
-    fun byId(id: String): Track = tracks.firstOrNull { it.id == id } ?: tracks.first()
-}

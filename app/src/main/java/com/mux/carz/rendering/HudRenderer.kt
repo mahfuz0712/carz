@@ -19,7 +19,7 @@ class HudRenderer {
     private val path = Path()
     private val arc = RectF()
 
-    fun draw(canvas: Canvas, race: Race, layout: TouchLayout, held: Set<Control>) {
+    fun draw(canvas: Canvas, race: Race, layout: TouchLayout, held: Set<Control>, coins: Int) {
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
         val u = h / 100f
@@ -30,6 +30,8 @@ class HudRenderer {
         text(canvas, "${race.position}/${race.cars.size}", 7f * u, 20f * u, 8f * u, CYAN)
         text(canvas, "LAP", 24f * u, 10f * u, 3f * u, DIM)
         text(canvas, "${race.lap}/${race.track.laps}", 24f * u, 19f * u, 6f * u, TEXT)
+
+        text(canvas, "LEVEL ${race.level.number}  ◆ $coins", 4f * u, 29f * u, 3.6f * u, AMBER)
 
         panel(canvas, w / 2f - 20f * u, 4f * u, w / 2f + 20f * u, 17f * u, u)
         text(canvas, formatTime(race.time), w / 2f, 13f * u, 6.5f * u, TEXT, Paint.Align.CENTER)

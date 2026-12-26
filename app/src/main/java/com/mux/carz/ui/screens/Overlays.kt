@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
 import com.mux.carz.ui.HudButton
 import com.mux.carz.ui.HudPanel
@@ -47,7 +48,14 @@ fun PauseOverlay(onResume: () -> Unit, onRestart: () -> Unit, onQuit: () -> Unit
 }
 
 @Composable
-fun ResultsOverlay(race: Race, newBest: Boolean, onRestart: () -> Unit, onQuit: () -> Unit) {
+fun ResultsOverlay(
+    race: Race,
+    newBest: Boolean,
+    coinsEarned: Int,
+    onNext: () -> Unit,
+    onRestart: () -> Unit,
+    onQuit: () -> Unit
+) {
     val score = race.result ?: return
     Dimmed {
         HudPanel(Modifier.width(360.dp).verticalScroll(rememberScrollState()), title = "RACE RESULTS") {
@@ -59,8 +67,17 @@ fun ResultsOverlay(race: Race, newBest: Boolean, onRestart: () -> Unit, onQuit: 
             HudText("CLEAN     +${score.clean}")
             HudText("SCORE     ${score.total}", color = Palette.amber, size = 18.sp, bold = true)
             if (newBest) HudText("NEW BEST SCORE", color = Palette.amber, bold = true)
+            HudText("GOLD EARNED  ◆ $coinsEarned", color = Palette.amber)
+            val passed = race.position <= Levels.PASS_POSITION
+            HudText(
+                if (passed) "LEVEL ${race.level.number} CLEARED" else "FINISH TOP ${Levels.PASS_POSITION} TO ADVANCE",
+                color = if (passed) Palette.cyan else Palette.danger, bold = true
+            )
+            if (passed && race.level.number < Levels.all.size) {
+                HudButton("NEXT LEVEL ▶", Modifier.fillMaxWidth(), Palette.amber, onClick = onNext)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudButton("RACE AGAIN", color = Palette.amber, onClick = onRestart)
+                HudButton("RETRY", onClick = onRestart)
                 HudButton("MAIN MENU", onClick = onQuit)
             }
         }

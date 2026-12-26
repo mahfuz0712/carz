@@ -6,43 +6,85 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mux.carz.audio.AudioEngine
+import com.mux.carz.core.ControlState
 import com.mux.carz.data.GameStore
 import com.mux.carz.game.CarCatalog
+import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
-import com.mux.carz.game.TrackCatalog
 import com.mux.carz.rendering.GameView
+import com.mux.carz.rendering.TiltSensor
 import com.mux.carz.ui.screens.GarageScreen
+import com.mux.carz.ui.screens.LevelScreen
 import com.mux.carz.ui.screens.MainMenuScreen
 import com.mux.carz.ui.screens.PauseOverlay
 import com.mux.carz.ui.screens.ResultsOverlay
 import com.mux.carz.ui.screens.SettingsScreen
-import com.mux.carz.ui.screens.TrackScreen
 
-enum class Screen { MENU, GARAGE, TRACKS, SETTINGS, RACE }
+enum class Screen { MENU, LEVELS, GARAGE, SETTINGS, RACE }
 
-/** Holds what must outlive a single composition: navigation and the running race. */
+/** Holds what must outlive a single composition: navigation, progress and the running race. */
 class AppState(val store: GameStore, val audio: AudioEngine) {
     var screen by mutableStateOf(Screen.MENU)
+    var progress by mutableStateOf(store.progress)
+        private set
     var carId by mutableStateOf(store.carId)
-    var trackId by mutableStateOf(store.trackId)
+        private set
+    var level by mutableIntStateOf(store.progress.unlockedLevel)
     var settings by mutableStateOf(store.settings)
     var race by mutableStateOf<Race?>(null)
     var paused by mutableStateOf(false)
     var finished by mutableStateOf(false)
     var newBest by mutableStateOf(false)
+    var coinsAtStart by mutableIntStateOf(0)
     var view: GameView? = null
+    var controls = ControlState()
+        private set
+
+    val driving: Boolean get() = screen == Screen.RACE && !paused && !finished
+
+    fun save() {
+        store.progress = progress
+    }
+
+    fun selectCar(id: String) {
+        carId = id
+        store.carId = id
+    }
+
+    fun buyCar(id: String) {
+        val car = CarCatalog.byId(id)
+        if (!progress.canBuy(car)) return
+        progress = progress.buy(car)
+        save()
+        selectCar(id)
+    }
+
+    fun drive(seconds: Float) {
+        val before = progress.coins
+        progress = progress.drive(seconds)
+        if (progress.coins != before) save()
+    }
 
     fun startRace() {
-        race = Race(TrackCatalog.byId(trackId), CarCatalog.byId(carId))
+        controls = ControlState(settings.controls, settings.autoThrottle)
+        coinsAtStart = progress.coins
+        race = Race(Levels.get(level), CarCatalog.byId(carId))
         paused = false
         finished = false
         screen = Screen.RACE
+    }
+
+    fun nextLevel() {
+        level = (level + 1).coerceAtMost(progress.unlockedLevel)
+        startRace()
     }
 
     fun pause() {
@@ -50,7 +92,9 @@ class AppState(val store: GameStore, val audio: AudioEngine) {
         if (screen != Screen.RACE || finished) return
         current.pause()
         paused = current.paused
+        controls.release()
         audio.silenceEngine()
+        save()
     }
 
     fun resume() {
@@ -62,12 +106,15 @@ class AppState(val store: GameStore, val audio: AudioEngine) {
     fun finish() {
         val current = race ?: return
         val result = current.result ?: return
-        newBest = store.submit(current.track.id, result.total, current.time)
+        newBest = store.submit(current.level.number, result.total, current.time)
+        progress = progress.complete(current.level.number, current.position)
+        save()
         finished = true
     }
 
     fun quit() {
         audio.silenceEngine()
+        save()
         race = null
         view = null
         screen = Screen.MENU
@@ -90,27 +137,29 @@ fun CarzApp(state: AppState) {
         when (state.screen) {
             Screen.MENU -> MainMenuScreen(
                 car = CarCatalog.byId(state.carId),
-                track = TrackCatalog.byId(state.trackId),
-                record = state.store.record(state.trackId),
+                level = Levels.get(state.level),
+                progress = state.progress,
                 onRace = state::startRace,
+                onLevels = { state.screen = Screen.LEVELS },
                 onGarage = { state.screen = Screen.GARAGE },
-                onTracks = { state.screen = Screen.TRACKS },
                 onSettings = { state.screen = Screen.SETTINGS }
             )
-            Screen.GARAGE -> GarageScreen(state.carId, {
-                state.carId = it
-                state.store.carId = it
-            }, back)
-            Screen.TRACKS -> TrackScreen(state.trackId, state.store::record, {
-                state.trackId = it
-                state.store.trackId = it
-            }, back)
-            Screen.SETTINGS -> SettingsScreen(state.settings, {
-                state.settings = it
-                state.store.settings = it
-                state.audio.musicEnabled = it.music
-                state.audio.effectsEnabled = it.effects
-            }, state.store::clearRecords, back)
+            Screen.LEVELS -> LevelScreen(
+                state.progress, state.level, state.store::record, { state.level = it }, back
+            )
+            Screen.GARAGE -> GarageScreen(
+                state.progress, state.carId, { state.selectCar(it.id) }, { state.buyCar(it.id) }, back
+            )
+            Screen.SETTINGS -> {
+                val context = LocalContext.current
+                val gyro = remember { TiltSensor.isSupported(context) }
+                SettingsScreen(state.settings, gyro, {
+                    state.settings = it
+                    state.store.settings = it
+                    state.audio.musicEnabled = it.music
+                    state.audio.effectsEnabled = it.effects
+                }, state.store::clearRecords, back)
+            }
             Screen.RACE -> RaceScreen(state)
         }
     }
@@ -126,13 +175,21 @@ private fun RaceScreen(state: AppState) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     GameView(
-                        context, race, state.audio, state.settings.autoThrottle,
-                        onPause = state::pause, onFinish = state::finish
+                        context, race, state.audio, state.controls, state.settings.tiltSensitivity,
+                        coins = { state.progress.coins },
+                        onDrive = state::drive,
+                        onPause = state::pause,
+                        onFinish = state::finish
                     ).also { state.view = it }
                 }
             )
         }
         if (state.paused) PauseOverlay(state::resume, state::startRace, state::quit)
-        if (state.finished) ResultsOverlay(race, state.newBest, state::startRace, state::quit)
+        if (state.finished) {
+            ResultsOverlay(
+                race, state.newBest, state.progress.coins - state.coinsAtStart,
+                state::nextLevel, state::startRace, state::quit
+            )
+        }
     }
 }
