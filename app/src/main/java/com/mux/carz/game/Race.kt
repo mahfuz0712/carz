@@ -29,7 +29,8 @@ class Race(val track: Track, playerSpec: CarSpec) {
     private var lapStartedAt = 0f
     private var lapsDone = 0
     private var touching = emptySet<Car>()
-    private val events = ArrayList<RaceEvent>()
+    // The first beep ("3") is queued up front; "2" and "1" follow from update().
+    private val events = arrayListOf(RaceEvent.COUNT)
 
     /** Lap number shown to the player, starting at 1. */
     val lap: Int get() = (lapsDone + 1).coerceAtMost(track.laps)

@@ -37,7 +37,7 @@ class HudRenderer {
             text(canvas, "BEST LAP ${formatTime(it)}", w / 2f, 22f * u, 3f * u, DIM, Paint.Align.CENTER)
         }
 
-        speedometer(canvas, race, w / 2f, h - 5f * u, u)
+        speedometer(canvas, race, w - 32f * u, 19f * u, u)
 
         // Nitro gauge: ten cells
         val left = w / 2f - 20f * u
@@ -78,11 +78,10 @@ class HudRenderer {
         }
     }
 
-    private fun speedometer(canvas: Canvas, race: Race, cx: Float, bottom: Float, u: Float) {
+    private fun speedometer(canvas: Canvas, race: Race, cx: Float, cy: Float, u: Float) {
         val player = race.player
         val top = player.spec.topSpeed
-        val cy = bottom - 18f * u
-        val r = 15f * u
+        val r = 13f * u
         arc.set(cx - r, cy - r, cx + r, cy + r)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.6f * u
@@ -91,10 +90,10 @@ class HudRenderer {
         paint.color = if (player.boosting) AMBER else CYAN
         val ratio = (player.speed / (top * player.spec.nitroBoost)).coerceIn(0f, 1f)
         canvas.drawArc(arc, 150f, 240f * ratio, false, paint)
-        text(canvas, (player.speed * 3.6f).toInt().toString(), cx, cy + 1f * u, 8f * u, TEXT, Paint.Align.CENTER)
-        text(canvas, "KM/H", cx, cy + 5f * u, 2.6f * u, DIM, Paint.Align.CENTER)
+        text(canvas, (player.speed * 3.6f).toInt().toString(), cx, cy + 2f * u, 8f * u, TEXT, Paint.Align.CENTER)
+        text(canvas, "KM/H", cx, cy + 7f * u, 2.6f * u, DIM, Paint.Align.CENTER)
         val gear = if (player.speed < 0.5f) "N" else VehiclePhysics.gear(player.speed, top).toString()
-        text(canvas, "G$gear", cx, cy - 7f * u, 3.6f * u, CYAN, Paint.Align.CENTER)
+        text(canvas, "G$gear", cx, cy - 6f * u, 3.4f * u, CYAN, Paint.Align.CENTER)
     }
 
     private fun banner(canvas: Canvas, label: String, w: Float, h: Float, color: Int) {
