@@ -1,5 +1,10 @@
 package com.mux.carz
 
+import com.mux.carz.game.EnvironmentType
+import com.mux.carz.game.Scene
+import com.mux.carz.game.TimeOfDay
+import com.mux.carz.rendering.EnvironmentStyle
+import org.junit.Assert.assertNotEquals
 import com.mux.carz.core.FixedStepClock
 import com.mux.carz.game.Car
 import com.mux.carz.game.CarCatalog
@@ -276,5 +281,24 @@ class TouchLayoutTest {
                 }
             }
         }
+    }
+}
+
+class EnvironmentTest {
+    @Test
+    fun everyPlaceAndTimeHasItsOwnLook() {
+        val styles = EnvironmentType.entries.flatMap { place ->
+            TimeOfDay.entries.map { time -> EnvironmentStyle.of(Scene(place, time)) to Scene(place, time) }
+        }
+        for ((style, scene) in styles) assertEquals(scene, style.scene)
+        assertEquals(4, styles.map { it.first }.distinct().size)
+    }
+
+    @Test
+    fun nightDarkensColours() {
+        val night = EnvironmentStyle.of(Scene(time = TimeOfDay.NIGHT)).light
+        val day = EnvironmentStyle.of(Scene(time = TimeOfDay.DAY)).light
+        assertEquals(-1, day.apply(-1))
+        assertNotEquals(-1, night.apply(-1))
     }
 }

@@ -2,14 +2,16 @@ package com.mux.carz.ui
 
 import androidx.compose.ui.graphics.Color
 
-/** Neon blue / cyan HUD palette. Amber is reserved for nitro and warnings. */
+/** Bright arcade colours. */
 object Palette {
-    val bg = Color(0xFF000308)
-    val panel = Color(0xFF071828)
-    val cyan = Color(0xFF19E3FF)
-    val blue = Color(0xFF2F7BFF)
-    val dim = Color(0xFF3C8A99)
-    val text = Color(0xFFD6F8FF)
-    val amber = Color(0xFFFFB000)
-    val danger = Color(0xFFFF5252)
+    val sky = Color(0xFF64B5F6)
+    val card = Color(0xF7FFFFFF)
+    val ink = Color(0xFF1F2A44)
+    val muted = Color(0xFF6B7690)
+    val orange = Color(0xFFFF7A1A)
+    val green = Color(0xFF2EB85C)
+    val blue = Color(0xFF1E88E5)
+    val red = Color(0xFFE53935)
+    val gold = Color(0xFFF5A300)
+    val locked = Color(0xFFB7C0D0)
 }

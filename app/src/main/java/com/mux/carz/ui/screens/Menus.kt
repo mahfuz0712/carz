@@ -1,9 +1,11 @@
 package com.mux.carz.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,30 +36,44 @@ import com.mux.carz.data.Record
 import com.mux.carz.data.Settings
 import com.mux.carz.game.CarCatalog
 import com.mux.carz.game.CarSpec
-import com.mux.carz.game.District
+import com.mux.carz.game.Cup
+import com.mux.carz.game.EnvironmentType
 import com.mux.carz.game.Level
 import com.mux.carz.game.Levels
 import com.mux.carz.game.Progress
+import com.mux.carz.game.Scene
+import com.mux.carz.game.TimeOfDay
+import com.mux.carz.ui.ArcadeButton
+import com.mux.carz.ui.ArcadeCard
+import com.mux.carz.ui.ArcadeText
+import com.mux.carz.ui.ArcadeTitle
 import com.mux.carz.ui.CarPreview
-import com.mux.carz.ui.HudButton
-import com.mux.carz.ui.HudPanel
-import com.mux.carz.ui.HudText
 import com.mux.carz.ui.Palette
+import com.mux.carz.ui.ScenePreview
 import com.mux.carz.utils.formatTime
+
+@Composable
+private fun CoinBadge(coins: Int) {
+    ArcadeCard { ArcadeText("● $coins GOLD", color = Palette.gold, size = 16.sp, bold = true) }
+}
 
 @Composable
 private fun Page(title: String, coins: Int?, onBack: () -> Unit, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize()
+            .background(Color(0x55102040))
+            .safeDrawingPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState())
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HudButton("◀ BACK", onClick = onBack)
+            ArcadeButton("◀ BACK", color = Palette.orange, onClick = onBack)
             Spacer(Modifier.width(16.dp))
-            HudText(title, color = Palette.cyan, size = 20.sp, bold = true)
+            ArcadeTitle(title, 26.sp)
             Spacer(Modifier.weight(1f))
-            if (coins != null) HudText("◆ $coins GOLD", color = Palette.amber, size = 16.sp, bold = true)
+            if (coins != null) CoinBadge(coins)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         content()
     }
 }
@@ -65,34 +83,82 @@ fun MainMenuScreen(
     car: CarSpec,
     level: Level,
     progress: Progress,
+    scene: Scene,
     onRace: () -> Unit,
     onLevels: () -> Unit,
     onGarage: () -> Unit,
     onSettings: () -> Unit
 ) {
-    Row(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f).padding(end = 20.dp).verticalScroll(rememberScrollState())) {
-            HudText(AppInfo.NAME.uppercase(), color = Palette.cyan, size = 52.sp, bold = true)
-            HudText("NIGHT CITY CIRCUIT RACING", color = Palette.blue, size = 13.sp)
-            Spacer(Modifier.height(12.dp))
-            HudPanel(Modifier.fillMaxWidth(), title = "LOADOUT") {
-                CarPreview(car, Modifier.fillMaxWidth().height(80.dp))
-                HudText(car.name, color = Color(car.accent), bold = true)
-                HudText("LEVEL ${level.number}  ${level.name}")
-                HudText("◆ ${progress.coins} GOLD", color = Palette.amber)
+    Row(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            ArcadeTitle(AppInfo.NAME.uppercase(), 58.sp)
+            ArcadeTitle("CITY & COUNTRY RACING", 15.sp)
+            Spacer(Modifier.height(14.dp))
+            ArcadeCard(Modifier.width(280.dp)) {
+                CarPreview(car, Modifier.fillMaxWidth().height(76.dp))
+                ArcadeText(car.name, size = 18.sp, bold = true)
+                ArcadeText("Level ${level.number} · ${level.name}", color = Palette.muted, size = 12.sp)
+                ArcadeText(
+                    "${scene.environment.title} · ${scene.time.title}",
+                    color = Palette.muted, size = 12.sp
+                )
+                ArcadeText("● ${progress.coins} GOLD", color = Palette.gold, bold = true)
             }
         }
         Column(
-            Modifier.width(230.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.width(220.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
         ) {
-            HudButton("START RACE", Modifier.fillMaxWidth(), Palette.amber, onClick = onRace)
-            HudButton("LEVELS", Modifier.fillMaxWidth(), onClick = onLevels)
-            HudButton("GARAGE", Modifier.fillMaxWidth(), onClick = onGarage)
-            HudButton("SETTINGS", Modifier.fillMaxWidth(), onClick = onSettings)
+            val width = Modifier.fillMaxWidth()
+            ArcadeButton("RACE ▶", width, Palette.green, size = 22.sp, onClick = onRace)
+            ArcadeButton("LEVELS", width, onClick = onLevels)
+            ArcadeButton("GARAGE", width, Palette.orange, onClick = onGarage)
+            ArcadeButton("SETTINGS", width, Palette.muted, onClick = onSettings)
+        }
+    }
+}
+
+/** Where and when to race. New places and times appear here on their own. */
+@Composable
+fun RaceSetupScreen(
+    level: Level,
+    car: CarSpec,
+    scene: Scene,
+    onScene: (Scene) -> Unit,
+    onStart: () -> Unit,
+    onBack: () -> Unit
+) {
+    Page("CHOOSE YOUR TRACK", null, onBack) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (environment in EnvironmentType.entries) {
+                val chosen = environment == scene.environment
+                ArcadeCard(Modifier.weight(1f)) {
+                    ScenePreview(
+                        scene.copy(environment = environment),
+                        Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ArcadeButton(
+                        if (chosen) "✓ ${environment.title}" else environment.title,
+                        Modifier.fillMaxWidth(),
+                        if (chosen) Palette.green else Palette.muted,
+                        selected = chosen
+                    ) { onScene(scene.copy(environment = environment)) }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (time in TimeOfDay.entries) {
+                ArcadeButton(
+                    if (time == TimeOfDay.DAY) "☀ ${time.title}" else "☾ ${time.title}",
+                    color = if (time == scene.time) Palette.blue else Palette.muted,
+                    selected = time == scene.time
+                ) { onScene(scene.copy(time = time)) }
+            }
+            Spacer(Modifier.weight(1f))
+            ArcadeTitle("Level ${level.number} · ${car.name}", 14.sp)
+            ArcadeButton("START ▶", color = Palette.green, size = 20.sp, onClick = onStart)
         }
     }
 }
@@ -106,25 +172,27 @@ fun LevelScreen(
     onBack: () -> Unit
 ) {
     Page("LEVELS", progress.coins, onBack) {
-        HudText("Finish in the top ${Levels.PASS_POSITION} to open the next level.", color = Palette.dim, size = 11.sp)
-        val best = record(selected)
-        HudText(
-            "LEVEL $selected  BEST ${best.bestScore}  TIME ${best.bestTime?.let(::formatTime) ?: "--"}",
-            color = Palette.amber, size = 12.sp
-        )
-        for (district in District.entries) {
-            HudText(district.title, Modifier.padding(top = 10.dp, bottom = 4.dp), Palette.cyan, 13.sp, true)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (level in Levels.all.filter { it.district == district }) {
-                    val open = level.number <= progress.unlockedLevel
-                    val stars = progress.stars[level.number] ?: 0
-                    HudButton(
-                        if (open) "${level.number} " + "★".repeat(stars) else "${level.number} 🔒",
-                        Modifier.weight(1f),
-                        if (level.number == selected) Palette.amber else Palette.cyan,
-                        selected = level.number == selected,
-                        enabled = open
-                    ) { onSelect(level.number) }
+        ArcadeCard(Modifier.fillMaxWidth()) {
+            ArcadeText("Finish in the top ${Levels.PASS_POSITION} to open the next level.", color = Palette.muted, size = 12.sp)
+            val best = record(selected)
+            ArcadeText(
+                "Level $selected · Best ${best.bestScore} · Time ${best.bestTime?.let(::formatTime) ?: "--"}",
+                bold = true
+            )
+            for (cup in Cup.entries) {
+                ArcadeText(cup.title, Modifier.padding(top = 10.dp, bottom = 4.dp), Palette.blue, 13.sp, true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (level in Levels.all.filter { it.cup == cup }) {
+                        val open = level.number <= progress.unlockedLevel
+                        val stars = progress.stars[level.number] ?: 0
+                        ArcadeButton(
+                            if (open) "${level.number} " + "★".repeat(stars) else "${level.number} 🔒",
+                            Modifier.weight(1f),
+                            if (level.number == selected) Palette.orange else Palette.blue,
+                            selected = level.number == selected,
+                            enabled = open
+                        ) { onSelect(level.number) }
+                    }
                 }
             }
         }
@@ -134,7 +202,11 @@ fun LevelScreen(
 @Composable
 private fun StatBar(label: String, value: Float) {
     val cells = (value * 10).toInt().coerceIn(1, 10)
-    HudText(label.padEnd(6) + "▮".repeat(cells) + "▯".repeat(10 - cells), size = 11.sp)
+    Row {
+        ArcadeText(label, Modifier.width(52.dp), Palette.muted, 11.sp, true)
+        ArcadeText("■".repeat(cells), color = Palette.green, size = 11.sp)
+        ArcadeText("■".repeat(10 - cells), color = Color(0xFFDCE3EE), size = 11.sp)
+    }
 }
 
 @Composable
@@ -147,14 +219,14 @@ fun GarageScreen(
 ) {
     val list = rememberLazyListState(CarCatalog.cars.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
     Page("GARAGE", progress.coins, onBack) {
-        HudText("1 gold coin for every minute you race.", color = Palette.dim, size = 11.sp)
+        ArcadeTitle("1 gold coin for every minute you race", 13.sp)
         Spacer(Modifier.height(8.dp))
         LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(CarCatalog.cars, key = { it.id }) { car ->
-                HudPanel(Modifier.width(230.dp)) {
+                ArcadeCard(Modifier.width(230.dp)) {
                     CarPreview(car, Modifier.fillMaxWidth().height(84.dp))
-                    HudText(car.name, color = Color(car.accent), size = 16.sp, bold = true)
-                    HudText("${(car.topSpeed * 3.6f).toInt()} KM/H", color = Palette.dim, size = 11.sp)
+                    ArcadeText(car.name, size = 17.sp, bold = true)
+                    ArcadeText("${(car.topSpeed * 3.6f).toInt()} km/h", color = Palette.muted, size = 11.sp)
                     StatBar("SPEED", (car.topSpeed - 62f) / 34f)
                     StatBar("ACCEL", car.acceleration / 26f)
                     StatBar("GRIP", (car.handling - 8f) / 5.5f)
@@ -162,12 +234,12 @@ fun GarageScreen(
                     Spacer(Modifier.height(6.dp))
                     val width = Modifier.fillMaxWidth()
                     when {
-                        car.id == selectedId -> HudButton("SELECTED", width, Palette.amber, selected = true) {}
-                        car.id in progress.owned -> HudButton("SELECT", width) { onSelect(car) }
+                        car.id == selectedId -> ArcadeButton("✓ SELECTED", width, Palette.green, selected = true) {}
+                        car.id in progress.owned -> ArcadeButton("SELECT", width) { onSelect(car) }
                         !progress.isUnlocked(car) ->
-                            HudButton("🔒 LEVEL ${car.unlockLevel}", width, enabled = false) {}
-                        else -> HudButton(
-                            "BUY ◆ ${car.price}", width, Palette.amber, enabled = progress.canBuy(car)
+                            ArcadeButton("🔒 LEVEL ${car.unlockLevel}", width, enabled = false) {}
+                        else -> ArcadeButton(
+                            "BUY ● ${car.price}", width, Palette.orange, enabled = progress.canBuy(car)
                         ) { onBuy(car) }
                     }
                 }
@@ -177,7 +249,7 @@ fun GarageScreen(
 }
 
 private fun hint(mode: ControlMode): String = when (mode) {
-    ControlMode.BUTTONS -> "Arrows steer. GAS, BRAKE and N2O on the right."
+    ControlMode.BUTTONS -> "Arrows steer. GAS, BRAKE and NITRO are on the right."
     ControlMode.GYRO -> "Tilt the phone like a wheel. Pedals stay on screen."
     ControlMode.MOUSE -> "Pointer steers. Left: gas. Right: brake. Middle: nitro."
     ControlMode.GAMEPAD -> "Stick or D-pad steers. A/RT gas, B/LT brake, X/RB nitro, START pause."
@@ -193,40 +265,45 @@ fun SettingsScreen(
 ) {
     var cleared by remember { mutableStateOf(false) }
     Page("SETTINGS", null, onBack) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HudText("CONTROLS", color = Palette.cyan, size = 14.sp, bold = true)
-            for (mode in ControlMode.entries) {
-                val supported = mode != ControlMode.GYRO || gyroSupported
-                HudButton(
-                    if (supported) mode.title else "${mode.title} - NOT ON THIS DEVICE",
-                    selected = settings.controls == mode,
-                    enabled = supported
-                ) { onChange(settings.copy(controls = mode)) }
-            }
-            HudText(hint(settings.controls), color = Palette.dim, size = 11.sp)
-            if (settings.controls == ControlMode.GYRO) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((label, value) in listOf("LOW" to 0.7f, "NORMAL" to 1f, "HIGH" to 1.4f)) {
-                        HudButton(label, selected = settings.tiltSensitivity == value) {
-                            onChange(settings.copy(tiltSensitivity = value))
+        ArcadeCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArcadeText("CONTROLS", color = Palette.blue, bold = true)
+                for (mode in ControlMode.entries) {
+                    val supported = mode != ControlMode.GYRO || gyroSupported
+                    val chosen = settings.controls == mode
+                    ArcadeButton(
+                        if (supported) mode.title else "${mode.title} - NOT ON THIS DEVICE",
+                        color = if (chosen) Palette.green else Palette.muted,
+                        selected = chosen,
+                        enabled = supported
+                    ) { onChange(settings.copy(controls = mode)) }
+                }
+                ArcadeText(hint(settings.controls), color = Palette.muted, size = 12.sp)
+                if (settings.controls == ControlMode.GYRO) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((label, value) in listOf("LOW" to 0.7f, "NORMAL" to 1f, "HIGH" to 1.4f)) {
+                            val chosen = settings.tiltSensitivity == value
+                            ArcadeButton(label, color = if (chosen) Palette.green else Palette.muted, selected = chosen) {
+                                onChange(settings.copy(tiltSensitivity = value))
+                            }
                         }
                     }
                 }
+                Toggle("AUTO ACCELERATE", settings.autoThrottle) { onChange(settings.copy(autoThrottle = it)) }
+                ArcadeText("AUDIO", color = Palette.blue, bold = true)
+                Toggle("MUSIC", settings.music) { onChange(settings.copy(music = it)) }
+                Toggle("SOUND EFFECTS", settings.effects) { onChange(settings.copy(effects = it)) }
+                ArcadeButton(if (cleared) "RECORDS CLEARED" else "CLEAR RECORDS", color = Palette.red) {
+                    onClearRecords()
+                    cleared = true
+                }
+                ArcadeText("Version ${BuildConfig.VERSION_NAME}", color = Palette.muted, size = 12.sp)
             }
-            Toggle("AUTO ACCELERATE", settings.autoThrottle) { onChange(settings.copy(autoThrottle = it)) }
-            HudText("AUDIO", color = Palette.cyan, size = 14.sp, bold = true)
-            Toggle("MUSIC", settings.music) { onChange(settings.copy(music = it)) }
-            Toggle("SOUND EFFECTS", settings.effects) { onChange(settings.copy(effects = it)) }
-            HudButton(if (cleared) "RECORDS CLEARED" else "CLEAR RECORDS", color = Palette.danger) {
-                onClearRecords()
-                cleared = true
-            }
-            HudText("VERSION ${BuildConfig.VERSION_NAME}", color = Palette.dim)
         }
     }
 }
 
 @Composable
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    HudButton("$label  [${if (on) "ON" else "OFF"}]", selected = on) { onChange(!on) }
+    ArcadeButton("$label: ${if (on) "ON" else "OFF"}", color = if (on) Palette.green else Palette.muted) { onChange(!on) }
 }

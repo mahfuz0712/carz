@@ -19,16 +19,18 @@ import com.mux.carz.data.GameStore
 import com.mux.carz.game.CarCatalog
 import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
+import com.mux.carz.game.Scene
 import com.mux.carz.rendering.GameView
 import com.mux.carz.rendering.TiltSensor
 import com.mux.carz.ui.screens.GarageScreen
 import com.mux.carz.ui.screens.LevelScreen
 import com.mux.carz.ui.screens.MainMenuScreen
 import com.mux.carz.ui.screens.PauseOverlay
+import com.mux.carz.ui.screens.RaceSetupScreen
 import com.mux.carz.ui.screens.ResultsOverlay
 import com.mux.carz.ui.screens.SettingsScreen
 
-enum class Screen { MENU, LEVELS, GARAGE, SETTINGS, RACE }
+enum class Screen { MENU, SETUP, LEVELS, GARAGE, SETTINGS, RACE }
 
 /** Holds what must outlive a single composition: navigation, progress and the running race. */
 class AppState(val store: GameStore, val audio: AudioEngine) {
@@ -36,6 +38,8 @@ class AppState(val store: GameStore, val audio: AudioEngine) {
     var progress by mutableStateOf(store.progress)
         private set
     var carId by mutableStateOf(store.carId)
+        private set
+    var scene by mutableStateOf(store.scene)
         private set
     var level by mutableIntStateOf(store.progress.unlockedLevel)
     var settings by mutableStateOf(store.settings)
@@ -52,6 +56,11 @@ class AppState(val store: GameStore, val audio: AudioEngine) {
 
     fun save() {
         store.progress = progress
+    }
+
+    fun selectScene(next: Scene) {
+        scene = next
+        store.scene = next
     }
 
     fun selectCar(id: String) {
@@ -132,17 +141,22 @@ fun CarzApp(state: AppState) {
         }
     }
 
-    HudBackground(Modifier.fillMaxSize()) {
+    ArcadeBackground(Modifier.fillMaxSize(), state.scene) {
         val back = { state.screen = Screen.MENU }
         when (state.screen) {
             Screen.MENU -> MainMenuScreen(
                 car = CarCatalog.byId(state.carId),
                 level = Levels.get(state.level),
                 progress = state.progress,
-                onRace = state::startRace,
+                scene = state.scene,
+                onRace = { state.screen = Screen.SETUP },
                 onLevels = { state.screen = Screen.LEVELS },
                 onGarage = { state.screen = Screen.GARAGE },
                 onSettings = { state.screen = Screen.SETTINGS }
+            )
+            Screen.SETUP -> RaceSetupScreen(
+                Levels.get(state.level), CarCatalog.byId(state.carId), state.scene,
+                state::selectScene, state::startRace, back
             )
             Screen.LEVELS -> LevelScreen(
                 state.progress, state.level, state.store::record, { state.level = it }, back
@@ -175,7 +189,7 @@ private fun RaceScreen(state: AppState) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     GameView(
-                        context, race, state.audio, state.controls, state.settings.tiltSensitivity,
+                        context, race, state.audio, state.controls, state.settings.tiltSensitivity, state.scene,
                         coins = { state.progress.coins },
                         onDrive = state::drive,
                         onPause = state::pause,

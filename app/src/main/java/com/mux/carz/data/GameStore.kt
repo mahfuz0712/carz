@@ -3,6 +3,9 @@ package com.mux.carz.data
 import android.content.Context
 import com.mux.carz.core.ControlMode
 import com.mux.carz.game.CarCatalog
+import com.mux.carz.game.EnvironmentType
+import com.mux.carz.game.Scene
+import com.mux.carz.game.TimeOfDay
 import com.mux.carz.game.Progress
 
 data class Record(val bestScore: Int, val bestTime: Float?)
@@ -37,6 +40,17 @@ class GameStore(context: Context) {
                 .putFloat("tilt", value.tiltSensitivity)
                 .apply()
         }
+
+    var scene: Scene
+        get() = Scene(
+            EnvironmentType.entries.firstOrNull { it.name == prefs.getString("environment", null) }
+                ?: EnvironmentType.CITY,
+            TimeOfDay.entries.firstOrNull { it.name == prefs.getString("time", null) } ?: TimeOfDay.DAY
+        )
+        set(value) = prefs.edit()
+            .putString("environment", value.environment.name)
+            .putString("time", value.time.name)
+            .apply()
 
     var carId: String
         get() = prefs.getString("car", null) ?: CarCatalog.cars.first().id

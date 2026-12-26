@@ -31,13 +31,14 @@ Needs JDK 17 and Android SDK 36. Open the folder in Android Studio, or:
 ## GitHub Actions
 Actions → **Android Build** → **Run workflow**, then pick `debug`, `release` or `both`. Pushes and pull requests build debug.
 
+### Automatic release
+Raise `version` in `metadata.json` and push to `main`. If no tag with that version exists, the workflow builds a signed release, creates the tag (without a `v`) and publishes a GitHub Release with `carz-arm64-v8a-<version>.apk` attached. The APK has no native code, so it also installs on other processor types. Other pushes only build debug. A missing signing secret fails the run; unsigned APKs are never published.
+
 | Variant | Artifact / APK name (`<v>` = metadata version) |
 |---|---|
 | debug | `carz-<v>-debug.apk` |
 | signed release | `carz-<v>-release.apk` |
 | unsigned release (`allow_unsigned`) | `carz-<v>-release-unsigned.apk` |
-
-No GitHub Release is published. If you publish one, tag it `v<version>` and name it `Carz <version>`.
 
 Each CI run creates its own debug key, so uninstall the old debug build before installing a new one. A release signed with your keystore updates in place.
 

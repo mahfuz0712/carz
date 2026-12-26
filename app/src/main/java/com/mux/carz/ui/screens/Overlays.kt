@@ -14,20 +14,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
-import com.mux.carz.ui.HudButton
-import com.mux.carz.ui.HudPanel
-import com.mux.carz.ui.HudText
+import com.mux.carz.ui.ArcadeButton
+import com.mux.carz.ui.ArcadeCard
+import com.mux.carz.ui.ArcadeText
+import com.mux.carz.ui.ArcadeTitle
 import com.mux.carz.ui.Palette
 import com.mux.carz.utils.formatTime
 
 @Composable
 private fun Dimmed(content: @Composable () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(Palette.bg.copy(alpha = 0.72f)).safeDrawingPadding(),
+        Modifier.fillMaxSize().background(Color(0x99102040)).safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -37,11 +39,12 @@ private fun Dimmed(content: @Composable () -> Unit) {
 @Composable
 fun PauseOverlay(onResume: () -> Unit, onRestart: () -> Unit, onQuit: () -> Unit) {
     Dimmed {
-        HudPanel(Modifier.width(280.dp).verticalScroll(rememberScrollState()), title = "PAUSED") {
+        ArcadeCard(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+            ArcadeTitle("PAUSED", 28.sp, color = Palette.blue)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudButton("RESUME", Modifier.fillMaxWidth(), Palette.amber, onClick = onResume)
-                HudButton("RESTART", Modifier.fillMaxWidth(), onClick = onRestart)
-                HudButton("MAIN MENU", Modifier.fillMaxWidth(), onClick = onQuit)
+                ArcadeButton("RESUME", Modifier.fillMaxWidth(), Palette.green, onClick = onResume)
+                ArcadeButton("RESTART", Modifier.fillMaxWidth(), Palette.orange, onClick = onRestart)
+                ArcadeButton("MAIN MENU", Modifier.fillMaxWidth(), Palette.muted, onClick = onQuit)
             }
         }
     }
@@ -58,27 +61,28 @@ fun ResultsOverlay(
 ) {
     val score = race.result ?: return
     Dimmed {
-        HudPanel(Modifier.width(360.dp).verticalScroll(rememberScrollState()), title = "RACE RESULTS") {
-            HudText("P${race.position} / ${race.cars.size}", color = Palette.cyan, size = 32.sp, bold = true)
-            HudText("TIME      ${formatTime(race.time)}")
-            HudText("BEST LAP  ${race.bestLap?.let(::formatTime) ?: "--"}")
-            HudText("POSITION  +${score.position}")
-            HudText("TIME      +${score.time}")
-            HudText("CLEAN     +${score.clean}")
-            HudText("SCORE     ${score.total}", color = Palette.amber, size = 18.sp, bold = true)
-            if (newBest) HudText("NEW BEST SCORE", color = Palette.amber, bold = true)
-            HudText("GOLD EARNED  ◆ $coinsEarned", color = Palette.amber)
+        ArcadeCard(Modifier.width(360.dp).verticalScroll(rememberScrollState())) {
+            ArcadeText("RACE RESULTS", color = Palette.muted, size = 12.sp, bold = true)
+            ArcadeTitle("P${race.position} / ${race.cars.size}", 34.sp, color = Palette.orange)
+            ArcadeText("TIME      ${formatTime(race.time)}")
+            ArcadeText("BEST LAP  ${race.bestLap?.let(::formatTime) ?: "--"}")
+            ArcadeText("POSITION  +${score.position}")
+            ArcadeText("TIME      +${score.time}")
+            ArcadeText("CLEAN     +${score.clean}")
+            ArcadeText("SCORE     ${score.total}", color = Palette.gold, size = 18.sp, bold = true)
+            if (newBest) ArcadeText("NEW BEST SCORE", color = Palette.gold, bold = true)
+            ArcadeText("GOLD EARNED  ● $coinsEarned", color = Palette.gold)
             val passed = race.position <= Levels.PASS_POSITION
-            HudText(
+            ArcadeText(
                 if (passed) "LEVEL ${race.level.number} CLEARED" else "FINISH TOP ${Levels.PASS_POSITION} TO ADVANCE",
-                color = if (passed) Palette.cyan else Palette.danger, bold = true
+                color = if (passed) Palette.green else Palette.red, bold = true
             )
             if (passed && race.level.number < Levels.all.size) {
-                HudButton("NEXT LEVEL ▶", Modifier.fillMaxWidth(), Palette.amber, onClick = onNext)
+                ArcadeButton("NEXT LEVEL ▶", Modifier.fillMaxWidth(), Palette.green, onClick = onNext)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HudButton("RETRY", onClick = onRestart)
-                HudButton("MAIN MENU", onClick = onQuit)
+                ArcadeButton("RETRY", onClick = onRestart)
+                ArcadeButton("MAIN MENU", onClick = onQuit)
             }
         }
     }

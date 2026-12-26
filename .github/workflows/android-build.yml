@@ -24,6 +24,10 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+      version: ${{ steps.meta.outputs.version }}
+      slug: ${{ steps.meta.outputs.slug }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +39,26 @@ jobs:
             || { echo "::error::metadata.json needs a name and a MAJOR.MINOR.PATCH version"; exit 1; }
           echo "version=$(jq -r .version metadata.json)" >> "$GITHUB_OUTPUT"
           echo "slug=$(jq -r '.name | ascii_downcase | gsub("[^a-z0-9]+"; "-") | gsub("^-|-$"; "")' metadata.json)" >> "$GITHUB_OUTPUT"
+
+      # A push to main that carries a version with no tag yet is a new release.
+      - name: Check for a new version
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "New version $VERSION: building a signed release."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "BUILD_TYPE=release" >> "$GITHUB_ENV"
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Could not read the repository tags."
+            exit 1
+          else
+            echo "Tag $VERSION already exists: debug build only."
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -102,3 +126,30 @@ jobs:
           name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}
           path: app/build/outputs/apk/release/${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}.apk
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release-${{ needs.build.outputs.version }}
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SLUG: ${{ needs.build.outputs.slug }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.slug }}-${{ needs.build.outputs.version }}-release
+
+      - name: Tag and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$SLUG-arm64-v8a-$VERSION.apk"
+          mv "$SLUG-$VERSION-release.apk" "$apk"
+          gh release create "$VERSION" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Carz Racing Game $VERSION" \
+            --generate-notes

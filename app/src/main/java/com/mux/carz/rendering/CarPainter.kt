@@ -1,16 +1,11 @@
 package com.mux.carz.rendering
 
-import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import com.mux.carz.game.BodyStyle
 import com.mux.carz.game.CarSpec
 
-/** Vector cyberpunk cars, rear view for the race and side view for the garage. */
+/** Vector arcade cars, rear view for the race and side view for the garage. */
 class CarPainter {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-
     /** Proportions per body style, as fractions of the car's width or length. */
     private class Shape(
         val height: Float, val deck: Float, val roof: Float, val roofWidth: Float, val lightBar: Boolean,
@@ -18,7 +13,14 @@ class CarPainter {
         val profile: FloatArray
     )
 
-    private fun shape(style: BodyStyle): Shape = when (style) {
+    private val shapes = Array(BodyStyle.entries.size) { build(BodyStyle.entries[it]) }
+    private val windows = Array(BodyStyle.entries.size) { panes(BodyStyle.entries[it]) }
+
+    private fun shape(style: BodyStyle): Shape = shapes[style.ordinal]
+
+    private fun glass(style: BodyStyle): FloatArray = windows[style.ordinal]
+
+    private fun build(style: BodyStyle): Shape = when (style) {
         BodyStyle.COUPE -> Shape(0.58f, 0.58f, 1.00f, 0.40f, false,
             floatArrayOf(0f, .08f, 0f, .19f, .14f, .21f, .32f, .31f, .55f, .30f, .70f, .20f, .97f, .14f, 1f, .06f))
         BodyStyle.ROADSTER -> Shape(0.50f, 0.66f, 0.92f, 0.28f, false,
@@ -38,87 +40,110 @@ class CarPainter {
     }
 
     /** Rear view: [cx] is the centre, [base] the ground line, [w] the car width in pixels. */
-    fun draw(canvas: Canvas, cx: Float, base: Float, w: Float, spec: CarSpec, braking: Boolean, boosting: Boolean) {
+    fun draw(
+        b: Brush, cx: Float, base: Float, w: Float, spec: CarSpec,
+        braking: Boolean, boosting: Boolean, night: Boolean
+    ) {
         val s = shape(spec.style)
         val h = w * s.height
         val truck = spec.style == BodyStyle.TRUCK
-        paint.style = Paint.Style.FILL
+        val paintwork = if (night) shade(spec.color, 0.72f) else spec.color
+        val trim = if (night) shade(spec.accent, 0.75f) else spec.accent
+        val light = shade(paintwork, 1.3f)
+        val dark = shade(paintwork, 0.68f)
 
-        // Neon underglow and tyres
-        paint.color = withAlpha(spec.accent, 70)
-        canvas.drawOval(cx - w * 0.66f, base - h * 0.10f, cx + w * 0.66f, base + h * 0.16f, paint)
-        paint.color = 0xFF02060A.toInt()
-        val tyre = if (truck) 0.44f else 0.34f
-        canvas.drawRect(cx - w * 0.52f, base - h * tyre, cx - w * 0.29f, base, paint)
-        canvas.drawRect(cx + w * 0.29f, base - h * tyre, cx + w * 0.52f, base, paint)
+        b.oval(cx - w * 0.62f, base - h * 0.08f, cx + w * 0.62f, base + h * 0.14f, 0x55000000)
+        val tyre = if (truck) 0.46f else 0.36f
+        for (side in -1..1 step 2) {
+            b.round(cx + side * w * 0.53f, base - h * tyre, cx + side * w * 0.31f, base, w * 0.05f, TYRE)
+        }
 
         // Cabin first, so the body overlaps its lower edge
         val half = w * s.roofWidth / 2f
-        paint.color = spec.color
-        path.quad(
-            cx - half - w * 0.13f, base - h * s.deck, cx - half, base - h * s.roof,
-            cx + half, base - h * s.roof, cx + half + w * 0.13f, base - h * s.deck
-        )
-        canvas.drawPath(path, paint)
-        outline(canvas, spec.accent, w)
-        paint.style = Paint.Style.FILL
-        paint.color = 0xFF07131F.toInt()
-        path.quad(
-            cx - half - w * 0.07f, base - h * (s.deck + 0.03f), cx - half + w * 0.02f, base - h * (s.roof - 0.07f),
-            cx + half - w * 0.02f, base - h * (s.roof - 0.07f), cx + half + w * 0.07f, base - h * (s.deck + 0.03f)
-        )
-        canvas.drawPath(path, paint)
+        val deck = base - h * s.deck
+        val roof = base - h * s.roof
+        cabin(b, cx, half + w * 0.13f, half, deck, roof, h * 0.07f, paintwork)
+        cabin(b, cx, half + w * 0.07f, half - w * 0.02f, deck - h * 0.03f, roof + h * 0.08f, h * 0.04f, if (night) GLASS_NIGHT else GLASS)
+        b.triangle(cx - half * 0.55f, roof + h * 0.09f, cx - half * 0.15f, roof + h * 0.09f, cx - half * 0.8f, deck - h * 0.05f, 0x40FFFFFF)
+        // Mirrors
+        for (side in -1..1 step 2) {
+            b.round(cx + side * (half + w * 0.10f), deck - h * 0.12f, cx + side * (half + w * 0.21f), deck - h * 0.02f, w * 0.02f, paintwork)
+        }
 
-        // Body with wide rear haunches
-        paint.color = spec.color
+        // Body with rounded rear haunches
+        val path = b.path
         path.reset()
-        path.moveTo(cx - w * 0.48f, base - h * 0.14f)
-        path.lineTo(cx - w * 0.53f, base - h * 0.42f)
-        path.lineTo(cx - w * 0.44f, base - h * s.deck)
-        path.lineTo(cx + w * 0.44f, base - h * s.deck)
-        path.lineTo(cx + w * 0.53f, base - h * 0.42f)
-        path.lineTo(cx + w * 0.48f, base - h * 0.14f)
+        path.moveTo(cx - w * 0.47f, base - h * 0.13f)
+        path.quadTo(cx - w * 0.56f, base - h * 0.34f, cx - w * 0.50f, base - h * (s.deck - 0.10f))
+        path.quadTo(cx - w * 0.47f, deck, cx - w * 0.36f, deck)
+        path.lineTo(cx + w * 0.36f, deck)
+        path.quadTo(cx + w * 0.47f, deck, cx + w * 0.50f, base - h * (s.deck - 0.10f))
+        path.quadTo(cx + w * 0.56f, base - h * 0.34f, cx + w * 0.47f, base - h * 0.13f)
         path.close()
-        canvas.drawPath(path, paint)
-        outline(canvas, spec.accent, w)
-        paint.style = Paint.Style.FILL
-
-        // Diffuser and exhausts
-        paint.color = 0xFF05090E.toInt()
-        canvas.drawRect(cx - w * 0.34f, base - h * 0.24f, cx + w * 0.34f, base - h * 0.10f, paint)
+        b.paint.style = Paint.Style.FILL
+        b.paint.color = paintwork
+        b.canvas.drawPath(path, b.paint)
+        b.round(cx - w * 0.40f, deck + h * 0.015f, cx + w * 0.40f, deck + h * 0.075f, h * 0.03f, light)
+        b.round(cx - w * 0.48f, base - h * 0.27f, cx + w * 0.48f, base - h * 0.11f, h * 0.06f, dark)
+        // Exhausts and number plate
+        for (side in -1..1 step 2) b.circle(cx + side * w * 0.27f, base - h * 0.18f, w * 0.035f, EXHAUST)
+        b.round(cx - w * 0.12f, base - h * 0.37f, cx + w * 0.12f, base - h * 0.23f, w * 0.01f, PLATE)
 
         // Tail lights
-        val light = if (braking) 0xFFFF2D2D.toInt() else 0xFFC01830.toInt()
-        val top = base - h * (s.deck - 0.10f)
-        val bottom = top + h * 0.09f
-        paint.color = withAlpha(light, if (braking) 110 else 50)
-        canvas.drawRect(cx - w * 0.50f, top - h * 0.05f, cx + w * 0.50f, bottom + h * 0.05f, paint)
-        paint.color = light
-        if (s.lightBar) {
-            canvas.drawRect(cx - w * 0.46f, top, cx + w * 0.46f, bottom, paint)
-        } else {
-            canvas.drawRect(cx - w * 0.45f, top, cx - w * 0.17f, bottom, paint)
-            canvas.drawRect(cx + w * 0.17f, top, cx + w * 0.45f, bottom, paint)
+        val lamp = if (braking) 0xFFFF2D2D.toInt() else 0xFFD32F3F.toInt()
+        val top = base - h * (s.deck - 0.11f)
+        val bottom = top + h * 0.11f
+        val inner = if (s.lightBar) 0.02f else 0.19f
+        for (side in -1..1 step 2) {
+            if (braking || night) {
+                b.circle(cx + side * w * 0.32f, (top + bottom) / 2f, w * if (braking) 0.14f else 0.10f, withAlpha(lamp, 80))
+            }
+            b.round(cx + side * w * inner, top, cx + side * w * 0.45f, bottom, h * 0.04f, lamp)
         }
+
         if (spec.style == BodyStyle.SUPER || spec.style == BodyStyle.HYPER) {
-            paint.color = spec.accent
-            canvas.drawRect(cx - w * 0.50f, base - h * (s.deck + 0.20f), cx + w * 0.50f, base - h * (s.deck + 0.14f), paint)
-            canvas.drawRect(cx - w * 0.36f, base - h * (s.deck + 0.14f), cx - w * 0.32f, base - h * s.deck, paint)
-            canvas.drawRect(cx + w * 0.32f, base - h * (s.deck + 0.14f), cx + w * 0.36f, base - h * s.deck, paint)
+            for (side in -1..1 step 2) {
+                b.rect(cx + side * w * 0.36f, base - h * (s.deck + 0.14f), cx + side * w * 0.31f, deck, dark)
+            }
+            b.round(cx - w * 0.52f, base - h * (s.deck + 0.21f), cx + w * 0.52f, base - h * (s.deck + 0.12f), h * 0.04f, trim)
+        } else {
+            // Twin racing stripes over the roof
+            for (side in -1..1 step 2) {
+                b.rect(cx + side * w * 0.03f, roof, cx + side * w * 0.08f, roof + h * 0.08f, trim)
+            }
         }
 
         if (boosting) {
-            for (side in floatArrayOf(-0.2f, 0.2f)) {
-                paint.color = 0xAA19E3FF.toInt()
-                canvas.drawCircle(cx + w * side, base - h * 0.17f, w * 0.085f, paint)
-                paint.color = 0xFFFFFFFF.toInt()
-                canvas.drawCircle(cx + w * side, base - h * 0.17f, w * 0.035f, paint)
+            for (side in -1..1 step 2) {
+                val x = cx + side * w * 0.27f
+                val y = base - h * 0.18f
+                b.circle(x, y, w * 0.10f, 0x99FF8F00.toInt())
+                b.circle(x, y, w * 0.065f, 0xFFFFC400.toInt())
+                b.circle(x, y, w * 0.03f, -1)
             }
         }
     }
 
+    private fun cabin(
+        b: Brush, cx: Float, bottomHalf: Float, topHalf: Float, bottom: Float, top: Float,
+        round: Float, color: Int
+    ) {
+        val path = b.path
+        path.reset()
+        path.moveTo(cx - bottomHalf, bottom)
+        path.lineTo(cx - topHalf, top + round)
+        path.quadTo(cx - topHalf, top, cx - topHalf + round, top)
+        path.lineTo(cx + topHalf - round, top)
+        path.quadTo(cx + topHalf, top, cx + topHalf, top + round)
+        path.lineTo(cx + bottomHalf, bottom)
+        path.close()
+        b.paint.style = Paint.Style.FILL
+        b.paint.color = color
+        b.canvas.drawPath(path, b.paint)
+    }
+
     /** Side windows, in the same units as the profile. */
-    private fun glass(style: BodyStyle): FloatArray = when (style) {
+    private fun panes(style: BodyStyle): FloatArray = when (style) {
         BodyStyle.COUPE -> floatArrayOf(.19f, .215f, .33f, .29f, .54f, .285f, .66f, .205f)
         BodyStyle.ROADSTER -> floatArrayOf(.60f, .185f, .655f, .24f, .695f, .175f)
         BodyStyle.MUSCLE -> floatArrayOf(.23f, .235f, .30f, .30f, .51f, .30f, .58f, .235f)
@@ -130,63 +155,61 @@ class CarPainter {
     }
 
     /** Side view facing right: [left] and [base] are the rear ground corner. */
-    fun drawSide(canvas: Canvas, left: Float, base: Float, length: Float, spec: CarSpec) {
-        val s = shape(spec.style)
-        val p = s.profile
-        val wheel = length * if (spec.style == BodyStyle.TRUCK) 0.115f else 0.092f
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(spec.accent, 55)
-        canvas.drawOval(left, base - wheel * 0.25f, left + length, base + wheel * 0.45f, paint)
+    fun drawSide(b: Brush, left: Float, base: Float, length: Float, spec: CarSpec) {
+        val p = shape(spec.style).profile
+        val wheel = length * if (spec.style == BodyStyle.TRUCK) 0.115f else 0.095f
+        b.oval(left - length * 0.01f, base - wheel * 0.22f, left + length * 1.01f, base + wheel * 0.3f, 0x50000000)
+        outlineOf(b, p, left, base, length)
+        b.paint.color = spec.color
+        b.canvas.drawPath(b.path, b.paint)
+        b.paint.style = Paint.Style.STROKE
+        b.paint.strokeWidth = (length * 0.007f).coerceAtLeast(1f)
+        b.paint.color = shade(spec.color, 0.6f)
+        b.canvas.drawPath(b.path, b.paint)
 
-        paint.color = spec.color
-        path.reset()
-        path.moveTo(left + p[0] * length, base - p[1] * length)
-        for (i in 2 until p.size step 2) path.lineTo(left + p[i] * length, base - p[i + 1] * length)
-        path.close()
-        canvas.drawPath(path, paint)
-        outline(canvas, spec.accent, length * 0.5f)
+        outlineOf(b, glass(spec.style), left, base, length)
+        b.paint.color = GLASS
+        b.canvas.drawPath(b.path, b.paint)
 
-        // Glasshouse
-        val g = glass(spec.style)
-        paint.style = Paint.Style.FILL
-        paint.color = 0xFF07131F.toInt()
-        path.reset()
-        path.moveTo(left + g[0] * length, base - g[1] * length)
-        for (i in 2 until g.size step 2) path.lineTo(left + g[i] * length, base - g[i + 1] * length)
-        path.close()
-        canvas.drawPath(path, paint)
-        outline(canvas, withAlpha(spec.accent, 150), length * 0.3f)
+        b.round(left + length * 0.06f, base - length * 0.112f, left + length * 0.94f, base - length * 0.092f, length * 0.01f, spec.accent)
+        b.round(left + length * 0.04f, base - length * 0.072f, left + length * 0.96f, base - length * 0.045f, length * 0.012f, shade(spec.color, 0.62f))
+        val tail = base - p[3] * length
+        b.round(left, tail, left + length * 0.03f, tail + length * 0.045f, length * 0.008f, 0xFFD32F3F.toInt())
+        val last = p.size - 4
+        val nose = left + p[last] * length
+        val noseY = base - p[last + 1] * length
+        b.round(nose - length * 0.05f, noseY + length * 0.008f, nose - length * 0.01f, noseY + length * 0.035f, length * 0.008f, 0xFFFFF4B0.toInt())
 
-        paint.style = Paint.Style.FILL
-        paint.color = spec.accent
-        canvas.drawRect(left + length * 0.08f, base - length * 0.105f, left + length * 0.92f, base - length * 0.092f, paint)
-        paint.color = 0xFFFF2038.toInt()
-        canvas.drawRect(left, base - p[3] * length, left + length * 0.025f, base - p[3] * length + length * 0.045f, paint)
-
-        for (at in floatArrayOf(0.20f, 0.80f)) {
-            val cx = left + length * at
+        for (side in 0..1) {
+            val cx = left + length * if (side == 0) 0.20f else 0.80f
             val cy = base - wheel
-            paint.style = Paint.Style.FILL
-            paint.color = 0xFF02060A.toInt()
-            canvas.drawCircle(cx, cy, wheel, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = wheel * 0.12f
-            paint.color = spec.accent
-            canvas.drawCircle(cx, cy, wheel * 0.66f, paint)
-            paint.color = 0xFF5B6B78.toInt()
+            b.circle(cx, cy, wheel * 1.12f, shade(spec.color, 0.45f))
+            b.circle(cx, cy, wheel, TYRE)
+            b.circle(cx, cy, wheel * 0.64f, 0xFFDDE3EA.toInt())
             for (spoke in 0 until 3) {
                 val a = spoke * Math.PI.toFloat() / 3f
-                val dx = kotlin.math.cos(a) * wheel * 0.62f
-                val dy = kotlin.math.sin(a) * wheel * 0.62f
-                canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, paint)
+                val dx = kotlin.math.cos(a) * wheel * 0.58f
+                val dy = kotlin.math.sin(a) * wheel * 0.58f
+                b.line(cx - dx, cy - dy, cx + dx, cy + dy, wheel * 0.12f, 0xFF8A95A3.toInt())
             }
+            b.circle(cx, cy, wheel * 0.18f, spec.accent)
         }
     }
 
-    private fun outline(canvas: Canvas, color: Int, w: Float) {
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (w * 0.016f).coerceAtLeast(1f)
-        paint.color = color
-        canvas.drawPath(path, paint)
+    private fun outlineOf(b: Brush, points: FloatArray, left: Float, base: Float, length: Float) {
+        val path = b.path
+        path.reset()
+        path.moveTo(left + points[0] * length, base - points[1] * length)
+        for (i in 2 until points.size step 2) path.lineTo(left + points[i] * length, base - points[i + 1] * length)
+        path.close()
+        b.paint.style = Paint.Style.FILL
+    }
+
+    private companion object {
+        val TYRE = 0xFF1C1F24.toInt()
+        val EXHAUST = 0xFF33373D.toInt()
+        val PLATE = 0xFFF5F5F5.toInt()
+        val GLASS = 0xFF7EC8F2.toInt()
+        val GLASS_NIGHT = 0xFF26435F.toInt()
     }
 }

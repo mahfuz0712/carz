@@ -14,6 +14,7 @@ import com.mux.carz.core.FixedStepClock
 import com.mux.carz.core.TouchLayout
 import com.mux.carz.game.Race
 import com.mux.carz.game.RaceEvent
+import com.mux.carz.game.Scene
 import com.mux.carz.game.RacePhase
 import com.mux.carz.game.VehiclePhysics
 
@@ -27,13 +28,14 @@ class GameView(
     private val audio: AudioEngine,
     private val controlState: ControlState,
     private val tiltSensitivity: Float,
+    scene: Scene,
     private val coins: () -> Int,
     private val onDrive: (Float) -> Unit,
     private val onPause: () -> Unit,
     private val onFinish: () -> Unit
 ) : View(context) {
     private val clock = FixedStepClock()
-    private val road = RoadRenderer()
+    private val road = RoadRenderer(scene)
     private val hud = HudRenderer()
     private var layout: TouchLayout? = null
     private val tilt = TiltSensor(context) { x, y ->
@@ -82,7 +84,7 @@ class GameView(
         if (driven > 0f) onDrive(driven)
         playEvents()
 
-        road.draw(canvas, race, input.brake)
+        road.draw(canvas, race, input.brake, width.toFloat(), height.toFloat())
         hud.draw(canvas, race, controls, controlState.touch, coins())
 
         if (race.phase == RacePhase.FINISHED) {

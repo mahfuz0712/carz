@@ -1,235 +1,246 @@
 package com.mux.carz.rendering
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Shader
 import com.mux.carz.game.Car
-import com.mux.carz.game.District
+import com.mux.carz.game.EnvironmentType
 import com.mux.carz.game.Race
+import com.mux.carz.game.Scene
 import com.mux.carz.game.Track
-import kotlin.math.sin
+import com.mux.carz.rendering.RoadView.Companion.DRAW_SEGMENTS
+import kotlin.math.floor
 
-/** Pseudo-3D road: segments are projected from the camera and painted far to near. */
-class RoadRenderer {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
+/** Pseudo-3D road: slices are projected from the camera and painted far to near. */
+class RoadRenderer(scene: Scene = Scene()) {
+    var scene: Scene = scene
+        set(value) {
+            field = value
+            style = EnvironmentStyle.of(value)
+        }
+
+    private var style = EnvironmentStyle.of(scene)
+    private val brush = Brush()
+    private val view = RoadView()
+    private val sky = SkyPainter()
     private val carPainter = CarPainter()
-    private val scenery = Scenery()
-    private var district: District? = null
-    private var style = DistrictStyle.of(District.MARKET)
-    private val xs = FloatArray(DRAW_SEGMENTS + 1)
-    private val ys = FloatArray(DRAW_SEGMENTS + 1)
-    private val scales = FloatArray(DRAW_SEGMENTS + 1)
-    private var sky: LinearGradient? = null
-    private var skyHeight = 0
+    private val city = CityScenery()
+    private val village = VillageScenery()
     private var skyline = 0f
 
-    fun draw(canvas: Canvas, race: Race, braking: Boolean) {
-        val w = canvas.width.toFloat()
-        val h = canvas.height.toFloat()
-        val track = race.track
-        if (district != race.level.district) {
-            district = race.level.district
-            style = DistrictStyle.of(race.level.district)
-            sky = null
+    /** Cars found in front of the camera this frame and their distance from it. */
+    private var cars = arrayOfNulls<Car>(8)
+    private var depths = FloatArray(8)
+    private var carCount = 0
+    private var cameraOffset = 0f
+
+    private val scenery: RoadsideScenery
+        get() = when (style.scene.environment) {
+            EnvironmentType.CITY -> city
+            EnvironmentType.VILLAGE -> village
         }
+
+    /** Draws into the [width] by [height] area at the canvas origin. */
+    fun draw(canvas: Canvas, race: Race, braking: Boolean, width: Float, height: Float) {
+        brush.canvas = canvas
+        val track = race.track
         val player = race.player
-        val horizon = h * 0.40f
-        val unit = h * 0.7f
         val camZ = player.distance - CAMERA_BACK
         val camX = player.x * 0.85f
+        cameraOffset = camX
+        project(track, camZ, camX, width, height)
 
-        drawSky(canvas, w, h, horizon, track.curveAt(player.distance) * player.speed * 0.02f)
+        skyline += track.curveAt(player.distance) * player.speed * 0.02f
+        sky.draw(brush, style, view, race.time, skyline)
+        val places = scenery
+        places.backdrop(brush, style, view, skyline)
+        // Fill behind the farthest slice
+        brush.rect(0f, view.horizon, width, height, style.light.apply(style.road.groundA, 0.85f))
 
+        // Ground, road and buildings
+        for (n in DRAW_SEGMENTS - 1 downTo 0) {
+            slice(n)
+            places.structures(brush, style, view, n)
+        }
+        if (style.night) headlights(race, camX)
+
+        // Everything that stands in front of the buildings
+        collectCars(race, camZ)
+        var next = 0
+        for (n in DRAW_SEGMENTS - 1 downTo 0) {
+            places.props(brush, style, view, n)
+            while (next < carCount && slot(camZ, depths[next]) >= n) {
+                car(cars[next]!!, depths[next], camZ, braking)
+                next++
+            }
+        }
+    }
+
+    private fun project(track: Track, camZ: Float, camX: Float, w: Float, h: Float) {
+        view.width = w
+        view.height = h
+        view.track = track
+        view.horizon = h * HORIZON
+        view.unit = h * UNIT
         val segment = Track.SEGMENT.toFloat()
-        val base = kotlin.math.floor(camZ / segment).toInt()
-        val offset = camZ / segment - base
-
-        // Accumulate the bend so far segments swing further sideways.
+        view.base = floor(camZ / segment).toInt()
+        val offset = camZ / segment - view.base
+        // Accumulate the bend so far slices swing further sideways.
         var bend = 0f
-        var bendStep = -track.curveOfSegment(base) * offset * BEND
+        var bendStep = -track.curveOfSegment(view.base) * offset * BEND
         for (n in 0..DRAW_SEGMENTS) {
             val z = ((n - offset) * segment).coerceAtLeast(NEAR)
             val scale = CAMERA_DEPTH / z
-            scales[n] = scale
-            xs[n] = w / 2f + scale * (bend - camX) * unit
-            ys[n] = horizon + scale * CAMERA_HEIGHT * h / 2f
+            view.scales[n] = scale
+            view.xs[n] = w / 2f + scale * (bend - camX) * view.unit
+            view.ys[n] = view.horizon + scale * CAMERA_HEIGHT * h / 2f
             bend += bendStep
-            bendStep += track.curveOfSegment(base + n) * BEND
+            bendStep += track.curveOfSegment(view.base + n) * BEND
         }
-
-        for (n in DRAW_SEGMENTS - 1 downTo 0) {
-            drawSegment(canvas, track, base + n, n, w, unit)
-            drawCars(canvas, race, camZ, n, w, unit, horizon, braking)
-        }
-        if (style.rain) drawRain(canvas, w, h, race.time + race.player.distance * 0.01f)
     }
 
-    private fun drawSky(canvas: Canvas, w: Float, h: Float, horizon: Float, drift: Float) {
-        if (sky == null || skyHeight != h.toInt()) {
-            skyHeight = h.toInt()
-            sky = LinearGradient(0f, 0f, 0f, horizon, style.skyTop, style.skyBottom, Shader.TileMode.CLAMP)
-        }
-        paint.style = Paint.Style.FILL
-        paint.shader = sky
-        canvas.drawRect(0f, 0f, w, horizon, paint)
-        paint.shader = null
+    private fun slice(n: Int) {
+        val y1 = view.ys[n] + 1f
+        val y2 = view.ys[n + 1]
+        if (y2 > view.height) return
+        val index = view.index(n)
+        val band = index / 3 % 2 == 0
+        val haze = view.haze(n)
+        val light = style.light
+        val road = style.road
+        val village = style.scene.environment == EnvironmentType.VILLAGE
 
-        skyline += drift
-        // Two layers of towers give depth
-        skylineLayer(canvas, w, h, horizon, w / 26f, skyline * 0.5f, 0.30f, 90)
-        skylineLayer(canvas, w, h, horizon, w / 15f, skyline, 0.17f, 255)
+        brush.rect(0f, y2, view.width, y1, light.apply(if (band) road.groundA else road.groundB, haze))
+        if (village) fields(n, index, y1, y2, haze)
 
-        paint.color = 0xFF01050A.toInt()
-        canvas.drawRect(0f, horizon, w, h, paint)
-    }
-
-    private fun skylineLayer(
-        canvas: Canvas, w: Float, h: Float, horizon: Float, step: Float, scroll: Float, tallest: Float, alpha: Int
-    ) {
-        val shift = scroll.mod(step * 24f)
-        var i = -1
-        while (i * step - shift <= w) {
-            val left = i * step - shift
-            val n = i.mod(24)
-            val tall = h * tallest * (0.3f + 0.7f * kotlin.math.abs(sin(n * 2.3f + tallest * 10f)))
-            paint.color = withAlpha(style.tower, alpha)
-            canvas.drawRect(left, horizon - tall, left + step * 0.82f, horizon, paint)
-            paint.color = withAlpha(style.neon[n % style.neon.size], alpha / 2)
-            canvas.drawRect(left, horizon - tall, left + step * 0.82f, horizon - tall + h * 0.004f, paint)
-            paint.color = withAlpha(style.window, alpha / 3)
-            var row = horizon - tall + h * 0.02f
-            var k = 0
-            while (row < horizon - h * 0.015f) {
-                val at = left + step * 0.1f + ((n * 7 + k * 3) % 5) * step * 0.13f
-                canvas.drawRect(at, row, at + step * 0.09f, row + h * 0.006f, paint)
-                row += h * 0.022f
-                k++
+        strip(n, -PAVEMENT, PAVEMENT, light.apply(if (band) road.pavementA else road.pavementB, haze))
+        // Paving joints
+        if (!village && index % 2 == 0 && view.metre(n) > 5f) {
+            for (side in -1..1 step 2) {
+                brush.line(view.x(n, side * KERB), view.ys[n], view.x(n, side * PAVEMENT), view.ys[n], view.metre(n) * 0.05f, light.apply(0xFF9E968A.toInt(), haze))
             }
-            i++
+        }
+        val fineBand = index % 2 == 0
+        strip(n, -KERB, KERB, light.apply(if (fineBand) road.kerbA else road.kerbB, haze))
+        strip(n, -HALF, HALF, light.apply(if (band) road.asphaltA else road.asphaltB, haze))
+
+        val edge = light.apply(road.edgeLine, haze)
+        strip(n, -HALF + 0.25f, -HALF + 0.5f, edge)
+        strip(n, HALF - 0.5f, HALF - 0.25f, edge)
+        if (index % 4 < 2) {
+            val lane = light.apply(road.laneLine, haze)
+            if (village) {
+                strip(n, -0.14f, 0.14f, lane)
+            } else {
+                strip(n, -2.11f, -1.89f, lane)
+                strip(n, 1.89f, 2.11f, lane)
+            }
+        }
+        if (!village) {
+            // Zebra crossing just before the traffic lights
+            if (index % 46 == 22) {
+                val white = light.apply(-1, haze)
+                for (i in 0 until 8) strip(n, -5.2f + i * 1.35f, -4.5f + i * 1.35f, white)
+            }
+        }
+        if (index == 0) {
+            for (i in 0 until 12) {
+                strip(n, -HALF + i, -HALF + i + 1f, if (i % 2 == 0) light.apply(-1) else 0xFF1B1B1B.toInt())
+            }
         }
     }
 
-    private fun drawRain(canvas: Canvas, w: Float, h: Float, t: Float) {
-        paint.style = Paint.Style.FILL
-        paint.strokeWidth = h * 0.0022f
-        paint.color = 0x559FE8FF
-        for (i in 0 until 90) {
-            val x = (i * 137.5f + t * 90f).mod(w)
-            val y = (i * 71.3f + t * h * 1.6f).mod(h)
-            canvas.drawLine(x, y, x - h * 0.012f, y + h * 0.05f, paint)
+    /** Crop fields beyond the verge, changing every few dozen metres. */
+    private fun fields(n: Int, index: Int, y1: Float, y2: Float, haze: Float) {
+        for (side in -1..1 step 2) {
+            val kind = hash(index / 20 * 2 + side + 100) % 5
+            if (kind > 2) continue
+            val base = if (kind == 0) 0xFFE9C64A.toInt() else if (kind == 1) 0xFF9BCB45.toInt() else 0xFFA9713F.toInt()
+            val color = style.light.apply(if (index % 2 == 0) base else shade(base, 0.86f), haze)
+            val inner1 = view.x(n, side * 14f)
+            val inner2 = view.x(n + 1, side * 14f)
+            val outer = if (side < 0) 0f else view.width
+            if ((side < 0 && inner1 < 0f && inner2 < 0f) || (side > 0 && inner1 > view.width && inner2 > view.width)) continue
+            brush.quad(inner1, y1, outer, y1, outer, y2, inner2, y2, color)
         }
     }
 
-    private fun drawSegment(canvas: Canvas, track: Track, index: Int, n: Int, w: Float, unit: Float) {
-        val y1 = ys[n]
-        val y2 = ys[n + 1]
-        val x1 = xs[n]
-        val x2 = xs[n + 1]
-        val r1 = scales[n] * Track.ROAD_HALF_WIDTH * unit
-        val r2 = scales[n + 1] * Track.ROAD_HALF_WIDTH * unit
-        val wrapped = index.mod(track.segmentCount)
-        val band = wrapped / 3 % 2 == 0
-        val fade = (255 - n * 255 / DRAW_SEGMENTS).coerceIn(40, 255)
-        paint.style = Paint.Style.FILL
+    /** A band of road between [from] and [to] metres from the centre. */
+    private fun strip(n: Int, from: Float, to: Float, color: Int) {
+        brush.quad(
+            view.x(n, from), view.ys[n] + 1f, view.x(n, to), view.ys[n] + 1f,
+            view.x(n + 1, to), view.ys[n + 1], view.x(n + 1, from), view.ys[n + 1], color
+        )
+    }
 
-        paint.color = if (!style.buildings) {
-            if (band) 0xFF062238.toInt() else 0xFF05192C.toInt() // water below the bridge
-        } else {
-            if (band) 0xFF0A0C12.toInt() else 0xFF07090E.toInt()
-        }
-        canvas.drawRect(0f, y2, w, y1 + 1f, paint)
-
-        paint.color = if (band) 0xFF0B1622.toInt() else 0xFF09121D.toInt()
-        canvas.drawPath(path.quad(x1 - r1, y1 + 1f, x1 + r1, y1 + 1f, x2 + r2, y2, x2 - r2, y2), paint)
-
-        // Neon kerbs
-        paint.color = withAlpha(style.neon[if (band) 0 else 1], fade)
-        for (side in intArrayOf(-1, 1)) {
-            canvas.drawPath(
-                path.quad(
-                    x1 + side * r1, y1 + 1f, x1 + side * r1 * 1.08f, y1 + 1f,
-                    x2 + side * r2 * 1.08f, y2, x2 + side * r2, y2
-                ), paint
+    /** The player's beam on the road at night. */
+    private fun headlights(race: Race, camX: Float) {
+        val x = race.player.x
+        val h = view.height
+        fun sx(z: Float, lateral: Float) = view.width / 2f + CAMERA_DEPTH / z * (lateral - camX) * view.unit
+        fun sy(z: Float) = view.horizon + CAMERA_DEPTH / z * CAMERA_HEIGHT * h / 2f
+        val start = CAMERA_BACK + 2f
+        for (i in 0 until 3) {
+            val reach = 20f + i * 9f
+            val spread = 2.2f + i * 0.9f
+            brush.quad(
+                sx(start, x - 0.9f), sy(start), sx(start, x + 0.9f), sy(start),
+                sx(reach, x + spread), sy(reach), sx(reach, x - spread), sy(reach), 0x0EFFF3C4
             )
         }
-
-        if (band) {
-            paint.color = withAlpha(0xD6F8FF, fade * 2 / 3)
-            for (lane in floatArrayOf(-1f / 3f, 1f / 3f)) {
-                canvas.drawPath(
-                    path.quad(
-                        x1 + r1 * (lane - 0.012f), y1 + 1f, x1 + r1 * (lane + 0.012f), y1 + 1f,
-                        x2 + r2 * (lane + 0.012f), y2, x2 + r2 * (lane - 0.012f), y2
-                    ), paint
-                )
-            }
-        }
-
-        // Start / finish: chequered strip
-        if (wrapped == 0) {
-            val cells = 12
-            for (c in 0 until cells) {
-                paint.color = if (c % 2 == 0) 0xFFD6F8FF.toInt() else 0xFF000000.toInt()
-                val a = -1f + 2f * c / cells
-                val b = -1f + 2f * (c + 1) / cells
-                canvas.drawPath(path.quad(x1 + r1 * a, y1, x1 + r1 * b, y1, x2 + r2 * b, y2, x2 + r2 * a, y2), paint)
-            }
-            drawGantry(canvas, x1, y1, r1, scales[n] * unit)
-        }
-        if (wrapped != 0) {
-            // Far props fade into the haze.
-            scenery.draw(canvas, style, wrapped, x1, y1, r1, scales[n] * unit, fade)
-        }
     }
 
-    private fun drawGantry(canvas: Canvas, x: Float, y: Float, road: Float, metre: Float) {
-        val top = y - metre * 6f
-        paint.color = 0xFF19E3FF.toInt()
-        canvas.drawRect(x - road * 1.15f, top, x - road * 1.10f, y, paint)
-        canvas.drawRect(x + road * 1.10f, top, x + road * 1.15f, y, paint)
-        canvas.drawRect(x - road * 1.15f, top, x + road * 1.15f, top + metre * 0.5f, paint)
-    }
-
-    private fun drawCars(
-        canvas: Canvas, race: Race, camZ: Float, n: Int,
-        w: Float, unit: Float, horizon: Float, braking: Boolean
-    ) {
+    private fun slot(camZ: Float, depth: Float): Int {
         val segment = Track.SEGMENT.toFloat()
-        val h = canvas.height.toFloat()
-        val visible = ArrayList<Pair<Float, Car>>(2)
-        for (car in race.cars) {
+        return floor((camZ + depth) / segment).toInt() - view.base
+    }
+
+    /** Gathers visible cars, farthest first, reusing the same arrays every frame. */
+    private fun collectCars(race: Race, camZ: Float) {
+        if (cars.size < race.cars.size) {
+            cars = arrayOfNulls(race.cars.size)
+            depths = FloatArray(race.cars.size)
+        }
+        carCount = 0
+        for (i in race.cars.indices) {
+            val car = race.cars[i]
             val ahead = if (car.isPlayer) CAMERA_BACK else race.track.gap(camZ, car.distance)
-            if (ahead < MIN_CAR_DEPTH) continue
-            val slot = kotlin.math.floor((camZ + ahead) / segment).toInt() -
-                kotlin.math.floor(camZ / segment).toInt()
-            if (slot == n) visible += ahead to car
+            if (ahead < MIN_CAR_DEPTH || slot(camZ, ahead) >= DRAW_SEGMENTS) continue
+            var at = carCount
+            while (at > 0 && depths[at - 1] < ahead) {
+                cars[at] = cars[at - 1]
+                depths[at] = depths[at - 1]
+                at--
+            }
+            cars[at] = car
+            depths[at] = ahead
+            carCount++
         }
-        visible.sortByDescending { it.first }
-        for ((ahead, car) in visible) {
-            // Interpolate the road centre between the two edges of this segment.
-            val t = (((camZ + ahead) / segment).mod(1f)).coerceIn(0f, 1f)
-            val scale = CAMERA_DEPTH / ahead
-            val shift = race.player.x * 0.85f
-            val near = xs[n] + (shift * scales[n] * unit)
-            val far = xs[n + 1] + (shift * scales[n + 1] * unit)
-            val centre = near + (far - near) * t - shift * scale * unit
-            carPainter.draw(
-                canvas,
-                centre + car.x * scale * unit,
-                horizon + scale * CAMERA_HEIGHT * h / 2f,
-                scale * CAR_DRAW_WIDTH * unit,
-                car.spec,
-                braking = car.isPlayer && braking,
-                boosting = car.boosting
-            )
-        }
+    }
+
+    private fun car(car: Car, ahead: Float, camZ: Float, braking: Boolean) {
+        val n = slot(camZ, ahead).coerceIn(0, DRAW_SEGMENTS - 1)
+        // Interpolate the road centre between the two edges of this slice.
+        val t = ((camZ + ahead) / Track.SEGMENT).mod(1f).coerceIn(0f, 1f)
+        val scale = CAMERA_DEPTH / ahead
+        val camX = view.width / 2f
+        val near = view.xs[n] - camX
+        val far = view.xs[n + 1] - camX
+        // Road centre at this exact depth, from the bend of the slice plus the camera offset.
+        val bendNear = near / (view.scales[n] * view.unit) + cameraOffset
+        val bendFar = far / (view.scales[n + 1] * view.unit) + cameraOffset
+        val bend = bendNear + (bendFar - bendNear) * t
+        carPainter.draw(
+            brush,
+            camX + (bend - cameraOffset + car.x) * scale * view.unit,
+            view.horizon + scale * CAMERA_HEIGHT * view.height / 2f,
+            scale * CAR_DRAW_WIDTH * view.unit,
+            car.spec,
+            braking = car.isPlayer && braking,
+            boosting = car.boosting,
+            night = style.night
+        )
     }
 
     private companion object {
-        const val DRAW_SEGMENTS = 120
         const val CAMERA_BACK = 7f
         const val CAMERA_HEIGHT = 5f
         const val CAMERA_DEPTH = 0.95f
@@ -237,5 +248,10 @@ class RoadRenderer {
         const val MIN_CAR_DEPTH = 3f
         const val BEND = 0.035f
         const val CAR_DRAW_WIDTH = 2.3f
+        const val HORIZON = 0.42f
+        const val UNIT = 0.62f
+        const val HALF = Track.ROAD_HALF_WIDTH
+        const val KERB = 6.55f
+        const val PAVEMENT = 14f
     }
 }
