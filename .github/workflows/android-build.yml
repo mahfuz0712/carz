@@ -1,0 +1,104 @@
+name: Android Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: APK variant to build
+        type: choice
+        options: [ debug, release, both ]
+        default: debug
+      allow_unsigned:
+        description: Build an UNSIGNED release if signing secrets are missing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate metadata.json
+        id: meta
+        run: |
+          jq -e '(.name | type == "string" and length > 0)
+            and (.version | type == "string" and test("^[0-9]{1,3}\\.[0-9]{1,2}\\.[0-9]{1,2}$"))' metadata.json > /dev/null \
+            || { echo "::error::metadata.json needs a name and a MAJOR.MINOR.PATCH version"; exit 1; }
+          echo "version=$(jq -r .version metadata.json)" >> "$GITHUB_OUTPUT"
+          echo "slug=$(jq -r '.name | ascii_downcase | gsub("[^a-z0-9]+"; "-") | gsub("^-|-$"; "")' metadata.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare release signing
+        if: env.BUILD_TYPE != 'debug'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CARZ_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CARZ_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CARZ_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CARZ_KEY_PASSWORD }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            {
+              echo "CARZ_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+              echo "CARZ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "CARZ_KEY_ALIAS=$KEY_ALIAS"
+              echo "CARZ_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "SUFFIX=release" >> "$GITHUB_ENV"
+          elif [ "$ALLOW_UNSIGNED" = "true" ]; then
+            echo "::warning::Release APK will be UNSIGNED and cannot be installed until signed."
+            echo "SUFFIX=release-unsigned" >> "$GITHUB_ENV"
+          else
+            echo "::error::Signing secrets missing. Add the four CARZ_* secrets or tick allow_unsigned."
+            exit 1
+          fi
+
+      - name: Test version parsing
+        run: ./gradlew -p buildSrc test
+
+      - name: Test and build debug
+        if: env.BUILD_TYPE != 'release'
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Test and build release
+        if: env.BUILD_TYPE != 'debug'
+        run: ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+
+      - name: Upload debug APK
+        if: env.BUILD_TYPE != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-debug
+          path: app/build/outputs/apk/debug/${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-debug.apk
+          if-no-files-found: error
+
+      - name: Upload release APK
+        if: env.BUILD_TYPE != 'debug'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}
+          path: app/build/outputs/apk/release/${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}.apk
+          if-no-files-found: error
