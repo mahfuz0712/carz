@@ -154,13 +154,16 @@ class CityMeshTest {
     @Test fun everyMeshBuilds() {
         val map = DhakaLayout.build()
         val meshes = com.mux.carz.city.CityMeshes(map)
-        val chunks = meshes.cells.map { meshes.build(it) }
-        assertTrue(chunks.isNotEmpty())
-        assertTrue(chunks.all { c -> c.signs.all { it.text in com.mux.carz.city.CityMeshes.SIGN_TEXTS.indices } })
-        val sizes = chunks.map { it.mesh.vertices }
-        println("map: ${map.edges.size} roads, ${map.buildings.size} buildings, ${chunks.size} chunks, ${sizes.sum()} verts, biggest ${sizes.max()}")
-        val around = chunks.filter { hypot(it.x, it.z) < 420f }.sumOf { it.mesh.vertices }
-        println("loaded around Mirpur 10: $around verts")
+        // One chunk at a time, as the game does; the whole city at once would not fit in memory.
+        assertTrue(meshes.cells.isNotEmpty())
+        var around = 0
+        for (cell in meshes.cells) {
+            val chunk = meshes.build(cell)
+            assertTrue(chunk.signs.all { it.text in com.mux.carz.city.CityMeshes.SIGN_TEXTS.indices })
+            assertTrue("chunk too heavy", chunk.mesh.vertices < 90_000)
+            if (hypot(chunk.x, chunk.z) < 420f) around += chunk.mesh.vertices
+        }
+        assertTrue("too much loaded around Mirpur 10: $around", around < 2_500_000)
         for (type in VehicleType.entries) for (v in 0 until 4) {
             val mesh = com.mux.carz.city.VehicleMeshes.build(type, v)
             assertTrue(mesh.vertices > 0)
