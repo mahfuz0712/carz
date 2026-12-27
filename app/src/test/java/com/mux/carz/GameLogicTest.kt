@@ -336,3 +336,24 @@ class TrackFeatureTest {
         assertEquals(0f, car.air, 0.001f)
     }
 }
+
+class RampTest {
+    @Test fun rampsWorkAtAnySpeedAndOffCentre() {
+        for (speed in floatArrayOf(20f, 60f, 130f, 400f)) for (offset in floatArrayOf(-2.6f, 0f, 2.6f)) {
+            val race = Race(Levels.get(1), CarCatalog.cars.first())
+            race.update(DriveInput(), Race.COUNTDOWN_SECONDS + 0.1f)
+            val ramp = race.track.features.first { it.kind == com.mux.carz.game.FeatureKind.RAMP }
+            race.player.distance = ramp.distance - 20f
+            race.player.x = ramp.x + offset
+            race.update(DriveInput(), 1f / 60f)
+            var jumped = false
+            repeat(400) {
+                race.player.speed = speed
+                race.player.x = ramp.x + offset
+                race.update(DriveInput(throttle = true), 1f / 60f)
+                if (race.player.airborne && race.player.distance < ramp.distance + 40f) jumped = true
+            }
+            assertTrue("speed $speed offset $offset", jumped)
+        }
+    }
+}

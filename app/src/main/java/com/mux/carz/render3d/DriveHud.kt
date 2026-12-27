@@ -27,12 +27,15 @@ class DriveHud(
     private val controlState: ControlState,
     private val tiltSensitivity: Float,
     private val audio: AudioEngine,
-    private val onPause: () -> Unit
+    private val onPause: () -> Unit,
+    private val onCamera: () -> Unit
 ) : View(context) {
     private val brush = Brush()
     private var layout: TouchLayout? = null
     private var horn = Zone(0f, 0f, 0f, 0f)
+    private var view = Zone(0f, 0f, 0f, 0f)
     private var hornDown = false
+    private var viewDown = false
     private val tilt = TiltSensor(context) { x, y ->
         controlState.tiltSteer = ControlState.tiltSteer(x, y, display?.rotation ?: 1, tiltSensitivity)
     }
@@ -41,6 +44,7 @@ class DriveHud(
         layout = TouchLayout(w.toFloat(), h.toFloat(), controlState.autoThrottle, controlState.mode)
         val u = h / 100f
         horn = Zone(w - 29f * u, 5f * u, w - 17f * u, 17f * u)
+        view = Zone(w - 43f * u, 5f * u, w - 31f * u, 17f * u)
     }
 
     override fun onAttachedToWindow() {
@@ -77,6 +81,8 @@ class DriveHud(
         for ((control, zone) in controls.zones) button(zone, control, control in controlState.touch)
         brush.circle(horn.cx, horn.cy, (horn.right - horn.left) / 2f, if (hornDown) ORANGE else PANEL)
         brush.text("HORN", horn.cx, horn.cy + 1.3f * u, 3.6f * u, INK)
+        brush.circle(view.cx, view.cy, (view.right - view.left) / 2f, if (viewDown) ORANGE else PANEL)
+        brush.text("CAM", view.cx, view.cy + 1.3f * u, 3.6f * u, INK)
 
         if (!session.paused) postInvalidateOnAnimation()
     }
@@ -110,12 +116,24 @@ class DriveHud(
         brush.round(left, top, left + size, top + size, 3f * u, PANEL)
         brush.canvas.save()
         brush.canvas.clipRect(left, top, left + size, top + size)
-        for (e in session.map.edges) {
+        for ((ax, bx) in session.map.metro.zipWithNext()) {
+            brush.line(
+                cx + (ax.first - drive.x) * scale, cy + (ax.second - drive.z) * scale,
+                cx + (bx.first - drive.x) * scale, cy + (bx.second - drive.z) * scale, u * 2.6f, METRO
+            )
+        }
+        for (e in session.map.edgeGrid.around(drive.x, drive.z, 140f)) {
+            val big = e.kind == RoadKind.MAIN || e.kind == RoadKind.EXPRESS || e.kind == RoadKind.FLYOVER
             brush.line(
                 cx + (e.a.x - drive.x) * scale, cy + (e.a.z - drive.z) * scale,
                 cx + (e.b.x - drive.x) * scale, cy + (e.b.z - drive.z) * scale,
-                if (e.kind == RoadKind.MAIN) u * 1.4f else if (e.kind == RoadKind.STREET) u * 0.9f else u * 0.45f,
-                if (e.kind == RoadKind.MAIN) ORANGE else MUTED
+                if (big) u * 1.4f else if (e.kind == RoadKind.STREET) u * 0.9f else u * 0.45f,
+                when (e.kind) {
+                    RoadKind.MAIN -> ORANGE
+                    RoadKind.EXPRESS -> GREEN
+                    RoadKind.FLYOVER -> BLUE
+                    else -> MUTED
+                }
             )
         }
         brush.canvas.restore()
@@ -134,22 +152,26 @@ class DriveHud(
         val action = event.actionMasked
         val released = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
         if (controlState.mode == ControlMode.MOUSE && event.isFromSource(InputDevice.SOURCE_MOUSE) &&
-            !(action == MotionEvent.ACTION_DOWN && controls.hit(event.x, event.y) == Control.PAUSE)
+            !(action == MotionEvent.ACTION_DOWN && (controls.hit(event.x, event.y) == Control.PAUSE || view.contains(event.x, event.y)))
         ) {
             mouse(event, released)
             return true
         }
         val next = HashSet<Control>()
         var pressing = false
+        var viewing = false
         if (!released) {
             for (i in 0 until event.pointerCount) {
                 if (action == MotionEvent.ACTION_POINTER_UP && i == event.actionIndex) continue
                 controls.hit(event.getX(i), event.getY(i))?.let { next += it }
                 if (horn.contains(event.getX(i), event.getY(i))) pressing = true
+                if (view.contains(event.getX(i), event.getY(i))) viewing = true
             }
         }
         if (pressing && !hornDown) audio.horn(1f)
         hornDown = pressing
+        if (viewing && !viewDown) onCamera()
+        viewDown = viewing
         val pausePressed = Control.PAUSE in next && Control.PAUSE !in controlState.touch
         controlState.touch = next
         if (pausePressed) onPause()
@@ -183,6 +205,7 @@ class DriveHud(
         val PANEL = 0xD9FFFFFF.toInt()
         val INK = 0xFF1F2A44.toInt()
         val MUTED = 0xFF8A93A8.toInt()
+        val METRO = 0x8014A3A3.toInt()
         val ORANGE = 0xFFFF7A1A.toInt()
         val BLUE = 0xFF1E88E5.toInt()
         val GREEN = 0xFF2EB85C.toInt()

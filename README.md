@@ -6,13 +6,14 @@ A colourful arcade racing game for Android. Race through city streets and countr
 Quick races with no account and no ads. Racing works offline; the internet is only used to look for new versions on GitHub. A race takes a few minutes, and your best score and time are kept for each level.
 
 ## What you get
-- **Dhaka 3D (beta):** free driving in a 3D city inspired by Bhashantek, Dewanpara and Mirpur, with Bangladeshi traffic (buses, CNGs, rickshaws, trucks and more), Bengali signboards, traffic lights, people and left-hand roads. The street layout is hand-made, not a survey of the real one
+- **Dhaka 3D (beta):** free driving in a 3D city inspired by Dhaka, from Gazipur through Uttara and the airport to Mirpur, Tejgaon and Moghbazar, with flyovers, an elevated expressway and the metro rail above Mirpur 10. Bangladeshi traffic, Bengali signboards, traffic lights, people and left-hand roads. Press CAM to switch between the chase, inside-the-car and bonnet views. The map is hand-made and much smaller than the real city
 - 25 levels in 5 cups; finish in the top 3 to open the next one
 - City or village roads, by day or by night, chosen before every race
 - 16 original cars that unlock as you advance
 - Gold coins: 1 for every minute you actually drive, spent on new cars
 - Controls of your choice: on-screen arrows, gyroscope tilt, mouse or gamepad
-- Music and sound effects, pause and restart
+- Four music tracks to choose from, sound effects, pause and restart
+- A battery saver setting for the 3D city
 
 ## Updates
 The game tells you when a new version is out, both in the main menu and as a notification, and can download and install it for you. Android asks you to allow installs from Carz the first time, and always asks you to confirm.

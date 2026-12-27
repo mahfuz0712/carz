@@ -1,5 +1,8 @@
 package com.mux.carz.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.mux.carz.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mux.carz.audio.MusicTracks
 import com.mux.carz.update.UpdateController
 import com.mux.carz.update.UpdateStage
 import com.mux.carz.AppInfo
@@ -94,9 +98,10 @@ fun MainMenuScreen(
 ) {
     Row(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-            ArcadeTitle(AppInfo.NAME.uppercase(), 58.sp)
-            ArcadeTitle("CITY & COUNTRY RACING", 15.sp)
-            Spacer(Modifier.height(14.dp))
+            Image(
+                painterResource(R.drawable.carz_logo), AppInfo.NAME, Modifier.height(150.dp).width(280.dp)
+            )
+            Spacer(Modifier.height(6.dp))
             ArcadeCard(Modifier.width(280.dp)) {
                 CarPreview(car, Modifier.fillMaxWidth().height(76.dp))
                 ArcadeText(car.name, size = 18.sp, bold = true)
@@ -298,6 +303,14 @@ fun SettingsScreen(
                 ArcadeText("AUDIO", color = Palette.blue, bold = true)
                 Toggle("MUSIC", settings.music) { onChange(settings.copy(music = it)) }
                 Toggle("SOUND EFFECTS", settings.effects) { onChange(settings.copy(effects = it)) }
+                MusicTracks.names.forEachIndexed { i, name ->
+                    val chosen = settings.track == i
+                    ArcadeButton("♪ $name", color = if (chosen) Palette.green else Palette.muted, selected = chosen) {
+                        onChange(settings.copy(track = i, music = true))
+                    }
+                }
+                ArcadeText("GRAPHICS (DHAKA 3D)", color = Palette.blue, bold = true)
+                Toggle("BATTERY SAVER", settings.batterySaver) { onChange(settings.copy(batterySaver = it)) }
                 ArcadeButton(if (cleared) "RECORDS CLEARED" else "CLEAR RECORDS", color = Palette.red) {
                     onClearRecords()
                     cleared = true

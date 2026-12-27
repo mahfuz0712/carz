@@ -15,7 +15,12 @@ data class Settings(
     val effects: Boolean,
     val autoThrottle: Boolean,
     val controls: ControlMode,
-    val tiltSensitivity: Float
+    val tiltSensitivity: Float,
+    val track: Int = 0,
+    /** Lower frame rate and view distance in the 3D city. */
+    val batterySaver: Boolean = false,
+    /** Which 3D camera was last used. */
+    val camera: Int = 0
 )
 
 /** Settings, progress and per-level records, kept in SharedPreferences. */
@@ -29,7 +34,10 @@ class GameStore(context: Context) {
             prefs.getBoolean("autoThrottle", false),
             ControlMode.entries.firstOrNull { it.name == prefs.getString("controls", null) }
                 ?: ControlMode.BUTTONS,
-            prefs.getFloat("tilt", 1f)
+            prefs.getFloat("tilt", 1f),
+            prefs.getInt("track", 0),
+            prefs.getBoolean("batterySaver", false),
+            prefs.getInt("camera", 0)
         )
         set(value) {
             prefs.edit()
@@ -38,6 +46,9 @@ class GameStore(context: Context) {
                 .putBoolean("autoThrottle", value.autoThrottle)
                 .putString("controls", value.controls.name)
                 .putFloat("tilt", value.tiltSensitivity)
+                .putInt("track", value.track)
+                .putBoolean("batterySaver", value.batterySaver)
+                .putInt("camera", value.camera)
                 .apply()
         }
 

@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class AudioEngine {
     @Volatile var musicEnabled = true
     @Volatile var effectsEnabled = true
+    /** Index into [MusicTracks]; a change is picked up by the mixer. */
+    @Volatile var musicTrack = 0
     @Volatile private var revs = 0f
     @Volatile private var boost = false
     @Volatile private var running = false
@@ -74,7 +76,8 @@ class AudioEngine {
 
     private fun mix() {
         val track = createTrack() ?: return
-        val music = Synth.musicLoop()
+        var playing = musicTrack
+        var music = Synth.musicLoop(playing)
         val block = ShortArray(512)
         val voices = ArrayList<Voice>()
         var musicAt = 0
@@ -84,6 +87,11 @@ class AudioEngine {
             track.play()
             while (running) {
                 while (true) voices.add(queued.poll() ?: break)
+                if (musicTrack != playing) {
+                    playing = musicTrack
+                    music = Synth.musicLoop(playing)
+                    musicAt = 0
+                }
                 for (i in block.indices) {
                     var sample = 0f
                     if (musicEnabled) sample += music[musicAt] * 0.7f

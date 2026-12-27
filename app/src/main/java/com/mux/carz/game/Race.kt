@@ -111,6 +111,7 @@ class Race(val level: Level, playerSpec: CarSpec) {
         }
         resolveCollisions()
         hitFeatures()
+        for (i in cars.indices) lastDistance[i] = cars[i].distance
 
         for (car in cars) {
             if (car.finishTime == null && car.distance >= finishDistance) car.finishTime = time
@@ -121,16 +122,26 @@ class Race(val level: Level, playerSpec: CarSpec) {
     /** True when the feature at [index] is gone for the lap the player is on. */
     fun isTaken(index: Int): Boolean = takenOnLap[index] == (player.distance / track.length).toInt()
 
+    /** Where each car was after the previous step, so nothing can be skipped over at speed. */
+    private val lastDistance = FloatArray(cars.size) { cars[it].distance }
+
     private fun hitFeatures() {
         val features = track.features
         for (i in features.indices) {
             val feature = features[i]
-            for (car in cars) {
+            for (c in cars.indices) {
+                val car = cars[c]
                 if (car.airborne) continue
-                val gap = track.gap(car.distance, feature.distance)
-                val reach = if (feature.kind == FeatureKind.RAMP) 1.9f else 1.6f
-                if (abs(gap) > 2.5f || abs(car.x - feature.x) > reach) continue
-                if (feature.kind == FeatureKind.RAMP) {
+                val ramp = feature.kind == FeatureKind.RAMP
+                // A wheel on the edge of the ramp is enough.
+                if (abs(car.x - feature.x) > if (ramp) RAMP_REACH else 1.6f) continue
+                // Metres from the car to the feature now and before this step.
+                val now = track.gap(car.distance, feature.distance)
+                val before = now + (car.distance - lastDistance[c])
+                val near = if (ramp) -4f else -2.5f
+                val far = 2.5f
+                if (before < near || now > far) continue
+                if (ramp) {
                     if (car.speed > MIN_JUMP_SPEED) {
                         VehiclePhysics.jump(car)
                         if (car.isPlayer) events += RaceEvent.JUMP
@@ -208,6 +219,8 @@ class Race(val level: Level, playerSpec: CarSpec) {
         const val MIN_EARNING_SPEED = 10f
         const val COUNTDOWN_SECONDS = 3f
         private const val MIN_JUMP_SPEED = 15f
+        /** Half the drawn ramp (1.9 m) plus most of half a car. */
+        private const val RAMP_REACH = 2.8f
         private const val SMASH_SLOWDOWN = 0.94f
         private const val NITRO_PICKUP = 0.45f
     }

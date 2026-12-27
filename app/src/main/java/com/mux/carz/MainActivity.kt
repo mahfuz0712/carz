@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         state = AppState(GameStore(applicationContext), audio, UpdateController(applicationContext))
         audio.musicEnabled = state.settings.music
         audio.effectsEnabled = state.settings.effects
+        audio.musicTrack = state.settings.track
         setContent { CarzApp(state) }
         state.updates.check()
         UpdateJob.schedule(applicationContext)

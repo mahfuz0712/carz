@@ -21,6 +21,7 @@ import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
 import com.mux.carz.game.Scene
 import com.mux.carz.game.TimeOfDay
+import com.mux.carz.city.CameraMode
 import com.mux.carz.render3d.CityView
 import com.mux.carz.render3d.DriveHud
 import com.mux.carz.render3d.DriveSession
@@ -103,10 +104,18 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
     /** Free driving in the 3D city, by day or night as chosen for races. */
     fun startDrive() {
         controls = ControlState(settings.controls, settings.autoThrottle)
-        session = DriveSession(CarCatalog.byId(carId), scene.time == TimeOfDay.NIGHT)
+        val camera = CameraMode.entries.getOrElse(settings.camera) { CameraMode.CHASE }
+        session = DriveSession(CarCatalog.byId(carId), scene.time == TimeOfDay.NIGHT, settings.batterySaver, camera)
         paused = false
         finished = false
         screen = Screen.DRIVE
+    }
+
+    fun nextCamera() {
+        val current = session ?: return
+        current.camera = CameraMode.entries[(current.camera.ordinal + 1) % CameraMode.entries.size]
+        settings = settings.copy(camera = current.camera.ordinal)
+        store.settings = settings
     }
 
     fun nextLevel() {
@@ -202,6 +211,7 @@ fun CarzApp(state: AppState) {
                     state.store.settings = it
                     state.audio.musicEnabled = it.music
                     state.audio.effectsEnabled = it.effects
+                    state.audio.musicTrack = it.track
                 }, state.store::clearRecords, state.updates, back)
             }
             Screen.RACE -> RaceScreen(state)
@@ -255,7 +265,7 @@ private fun DriveScreen(state: AppState) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    DriveHud(context, session, state.controls, state.settings.tiltSensitivity, state.audio, state::pause)
+                    DriveHud(context, session, state.controls, state.settings.tiltSensitivity, state.audio, state::pause, state::nextCamera)
                 },
                 // The HUD stops redrawing while paused; this restarts it.
                 update = { if (!state.paused) it.invalidate() }

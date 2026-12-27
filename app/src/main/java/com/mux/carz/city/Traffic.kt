@@ -12,16 +12,16 @@ enum class VehicleType(
     val length: Float, val width: Float, val topSpeed: Float, val acceleration: Float, val weight: Int,
     val lanes: Boolean, val horn: Float
 ) {
-    BUS(10f, 2.6f, 11f, 2f, 11, false, 0.55f),
-    CNG(2.7f, 1.4f, 9f, 2.6f, 20, true, 1.25f),
+    BUS(10f, 2.6f, 12f, 2f, 11, false, 0.55f),
+    CNG(2.7f, 1.4f, 10f, 2.6f, 20, true, 1.25f),
     RICKSHAW(2.4f, 1.2f, 3.4f, 1.2f, 18, true, 2.1f),
-    MOTORBIKE(2f, 0.8f, 13f, 4.5f, 14, true, 1.6f),
-    CAR(4.2f, 1.8f, 13f, 3f, 16, true, 1f),
-    SUV(4.6f, 2f, 13f, 2.8f, 6, true, 0.95f),
-    PICKUP(5f, 2f, 11f, 2.4f, 5, false, 0.85f),
-    TRUCK(8.5f, 2.5f, 8f, 1.4f, 5, false, 0.45f),
-    COVERED_VAN(7f, 2.4f, 9f, 1.7f, 4, false, 0.6f),
-    AMBULANCE(5f, 2f, 15f, 3.5f, 1, false, 1.4f)
+    MOTORBIKE(2f, 0.8f, 16f, 4.5f, 14, true, 1.6f),
+    CAR(4.2f, 1.8f, 17f, 3f, 16, true, 1f),
+    SUV(4.6f, 2f, 17f, 2.8f, 6, true, 0.95f),
+    PICKUP(5f, 2f, 14f, 2.4f, 5, false, 0.85f),
+    TRUCK(8.5f, 2.5f, 10f, 1.4f, 5, false, 0.45f),
+    COVERED_VAN(7f, 2.4f, 11f, 1.7f, 4, false, 0.6f),
+    AMBULANCE(5f, 2f, 19f, 3.5f, 1, false, 1.4f)
 }
 
 class Vehicle {
@@ -35,6 +35,7 @@ class Vehicle {
     var speed = 0f
     var pace = 1f
     var x = 0f
+    var y = 0f
     var z = 0f
     var heading = 0f
     /** Seconds left standing at a bus stop or catching passengers. */
@@ -50,7 +51,7 @@ class Vehicle {
  * Left-hand traffic on the road graph. A fixed pool of vehicles is recycled around the player,
  * so the cost does not grow with the size of the map.
  */
-class Traffic(private val map: CityMap, private val random: Random = Random(7), poolSize: Int = 70) {
+class Traffic(private val map: CityMap, private val random: Random = Random(7), poolSize: Int = 60) {
     val vehicles = List(poolSize) { Vehicle() }
     var time = 0f
         private set
@@ -60,34 +61,42 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
     private val totalWeight = VehicleType.entries.sumOf { it.weight }
     private var spawnTimer = 0f
     private var hornQuiet = 2f
+    private var local: List<Edge> = emptyList()
+    private var localTimer = 0f
 
     /** True when the approach along [edge] into [node] has a green light. */
     fun green(node: Node, edge: Edge): Boolean {
-        if (!node.signal) return true
+        if (!node.signal || edge.deck) return true
         val eastWest = abs(edge.dx) > abs(edge.dz)
         val phase = (time + node.id * 3f).mod(PHASE * 2f)
         return if (eastWest) phase < PHASE - 1f else phase >= PHASE && phase < PHASE * 2f - 1f
     }
 
     fun fill(px: Float, pz: Float) {
-        for (i in 0 until vehicles.size * 6) spawn(px, pz, MIN_START)
+        local = map.edgeGrid.around(px, pz, DESPAWN).toList()
+        for (i in 0 until vehicles.size * 8) spawn(px, pz, MIN_START)
     }
 
-    fun update(px: Float, pz: Float, pheading: Float, dt: Float) {
+    fun update(px: Float, py: Float, pz: Float, dt: Float) {
         time += dt
         hornQuiet -= dt
         spawnTimer -= dt
+        localTimer -= dt
+        if (localTimer <= 0f) {
+            localTimer = 1f
+            local = map.edgeGrid.around(px, pz, DESPAWN).toList()
+        }
         if (spawnTimer <= 0f) {
             spawnTimer = 0.1f
-            for (i in 0 until 12) spawn(px, pz, SPAWN_NEAR)
+            for (i in 0 until 8) spawn(px, pz, SPAWN_NEAR)
         }
         for (v in vehicles) {
             if (!v.active) continue
-            if (hypot(v.x - px, v.z - pz) > DESPAWN) {
+            if (hypot(v.x - px, v.z - pz) > DESPAWN + 20f) {
                 v.active = false
                 continue
             }
-            drive(v, px, pz, dt)
+            drive(v, px, py, pz, dt)
         }
     }
 
@@ -95,39 +104,39 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
         val w = v.edge.kind.width
         return when (v.edge.kind) {
             // Slow traffic keeps to the kerb, faster vehicles pass it on the inside.
-            RoadKind.MAIN -> if (v.type.topSpeed < 10f) w * 0.36f else w * 0.14f
+            RoadKind.MAIN -> if (v.type.topSpeed < 12.5f) w * 0.36f else w * 0.15f
             RoadKind.STREET -> if (v.type.topSpeed < 5f) w * 0.37f else w * 0.24f
-            RoadKind.LANE -> w * 0.24f
+            else -> w * 0.24f
         }
     }
 
-    private fun drive(v: Vehicle, px: Float, pz: Float, dt: Float) {
+    private fun drive(v: Vehicle, px: Float, py: Float, pz: Float, dt: Float) {
         var limit = min(v.type.topSpeed, v.edge.kind.speed * 1.15f) * v.pace
         val remaining = v.edge.length - v.along
         if (!green(v.to, v.edge) && remaining < 22f) {
             limit = min(limit, ((remaining - v.type.length / 2f - STOP_LINE) * 0.8f).coerceAtLeast(0f))
         }
-        // The vehicle ahead: anything in a narrow cone in front.
+        // The vehicle ahead: anything in a narrow cone in front, at the same level.
         val fx = sin(v.heading)
         val fz = cos(v.heading)
-        fun clearance(ox: Float, oz: Float, halfLength: Float, halfWidth: Float) {
+        fun clearance(ox: Float, oy: Float, oz: Float, halfLength: Float, halfWidth: Float) {
             val dx = ox - v.x
             val dz = oz - v.z
             val ahead = dx * fx + dz * fz
-            if (ahead <= 0f || ahead > 24f) return
+            if (ahead <= 0f || ahead > 24f || abs(oy - v.y) > 2.5f) return
             if (abs(dx * fz - dz * fx) > (v.type.width / 2f + halfWidth) * 0.9f) return
             val gap = ahead - v.type.length / 2f - halfLength - 1.2f
             limit = min(limit, (gap * 0.9f).coerceAtLeast(0f))
         }
-        for (o in vehicles) if (o !== v && o.active) clearance(o.x, o.z, o.type.length / 2f, o.type.width / 2f)
+        for (o in vehicles) if (o !== v && o.active) clearance(o.x, o.y, o.z, o.type.length / 2f, o.type.width / 2f)
         val free = limit
-        clearance(px, pz, 2.1f, 1f)
+        clearance(px, py, pz, 2.1f, 1f)
         val heldByPlayer = limit < free
 
         if (v.waiting > 0f) {
             v.waiting -= dt
             limit = 0f
-        } else if (v.type == VehicleType.BUS) {
+        } else if (v.type == VehicleType.BUS && !v.edge.deck) {
             v.sinceStop += dt
             val stop = map.busStops.any { it.first === v.edge && abs(it.second - v.along) < 3f }
             // Dhaka buses also stop wherever there might be a passenger.
@@ -158,7 +167,13 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
         place(v, dt)
     }
 
-    private fun allowed(type: VehicleType, edge: Edge) = edge.kind != RoadKind.LANE || type.lanes
+    private fun allowed(type: VehicleType, edge: Edge) = when (edge.kind) {
+        RoadKind.LANE -> type.lanes
+        RoadKind.FLYOVER -> type != VehicleType.RICKSHAW
+        // Three-wheelers and motorbikes are kept off the expressway.
+        RoadKind.EXPRESS -> type != VehicleType.RICKSHAW && type != VehicleType.CNG && type != VehicleType.MOTORBIKE
+        else -> true
+    }
 
     private fun turn(v: Vehicle) {
         val node = v.to
@@ -167,7 +182,7 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
             e === v.edge || !allowed(v.type, e) -> 0
             v.type == VehicleType.RICKSHAW && e.kind == RoadKind.MAIN -> 1
             v.type == VehicleType.RICKSHAW -> 6
-            e.kind == RoadKind.MAIN -> 4
+            e.kind == RoadKind.MAIN || e.kind == RoadKind.EXPRESS -> 4
             else -> 2
         }
         for (e in node.edges) total += score(e)
@@ -197,6 +212,7 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
         val blend = if (dt <= 0f) 1f else min(1f, dt * 5f)
         v.x += (tx - v.x) * blend
         v.z += (tz - v.z) * blend
+        v.y = v.edge.yAt(if (v.forward) v.along.coerceIn(0f, v.edge.length) else (v.edge.length - v.along).coerceIn(0f, v.edge.length))
         var turn = CityMap.heading(dx, dz) - v.heading
         while (turn > PI) turn -= PI * 2f
         while (turn < -PI) turn += PI * 2f
@@ -204,19 +220,20 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
     }
 
     private fun spawn(px: Float, pz: Float, minDistance: Float) {
+        if (local.isEmpty()) return
         val v = vehicles.firstOrNull { !it.active } ?: return
-        val edge = map.edges[random.nextInt(map.edges.size)]
+        val edge = local[random.nextInt(local.size)]
         var pick = random.nextInt(totalWeight)
         val type = VehicleType.entries.first { pick -= it.weight; pick < 0 }
         if (!allowed(type, edge)) return
         // Main roads are busy, back lanes quiet.
-        if (edge.kind == RoadKind.LANE && random.nextInt(3) != 0) return
-        if (edge.kind == RoadKind.STREET && random.nextInt(4) == 0) return
+        if (edge.kind == RoadKind.LANE && random.nextInt(4) != 0) return
+        if (edge.kind == RoadKind.STREET && random.nextInt(3) == 0) return
         val along = random.nextFloat() * edge.length
         val x = edge.a.x + edge.dx * along
         val z = edge.a.z + edge.dz * along
         val distance = hypot(x - px, z - pz)
-        if (distance < minDistance || distance > DESPAWN - 20f) return
+        if (distance < minDistance || distance > DESPAWN) return
         if (vehicles.any { it.active && hypot(it.x - x, it.z - z) < 11f }) return
         v.active = true
         v.type = type
@@ -237,9 +254,9 @@ class Traffic(private val map: CityMap, private val random: Random = Random(7), 
         const val PHASE = 9f
         const val STOP_LINE = 8f
         const val BRAKING = 9f
-        const val MIN_START = 18f
-        const val SPAWN_NEAR = 75f
-        const val DESPAWN = 170f
+        const val MIN_START = 16f
+        const val SPAWN_NEAR = 80f
+        const val DESPAWN = 180f
         const val PI = 3.14159265f
     }
 }
