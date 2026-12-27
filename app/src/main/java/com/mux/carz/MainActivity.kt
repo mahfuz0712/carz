@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_START && state.screen == Screen.RACE) {
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_START && (state.screen == Screen.RACE || state.screen == Screen.DRIVE)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (state.paused) state.resume() else state.pause()
             }

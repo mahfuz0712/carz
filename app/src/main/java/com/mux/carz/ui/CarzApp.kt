@@ -20,6 +20,10 @@ import com.mux.carz.game.CarCatalog
 import com.mux.carz.game.Levels
 import com.mux.carz.game.Race
 import com.mux.carz.game.Scene
+import com.mux.carz.game.TimeOfDay
+import com.mux.carz.render3d.CityView
+import com.mux.carz.render3d.DriveHud
+import com.mux.carz.render3d.DriveSession
 import com.mux.carz.rendering.GameView
 import com.mux.carz.rendering.TiltSensor
 import com.mux.carz.ui.screens.GarageScreen
@@ -33,7 +37,7 @@ import com.mux.carz.ui.screens.UpdateOverlay
 import com.mux.carz.update.UpdateController
 import com.mux.carz.update.UpdateStage
 
-enum class Screen { MENU, SETUP, LEVELS, GARAGE, SETTINGS, RACE }
+enum class Screen { MENU, SETUP, LEVELS, GARAGE, SETTINGS, RACE, DRIVE }
 
 /** Holds what must outlive a single composition: navigation, progress and the running race. */
 class AppState(val store: GameStore, val audio: AudioEngine, val updates: UpdateController) {
@@ -52,10 +56,12 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
     var newBest by mutableStateOf(false)
     var coinsAtStart by mutableIntStateOf(0)
     var view: GameView? = null
+    var session by mutableStateOf<DriveSession?>(null)
+        private set
     var controls = ControlState()
         private set
 
-    val driving: Boolean get() = screen == Screen.RACE && !paused && !finished
+    val driving: Boolean get() = (screen == Screen.RACE || screen == Screen.DRIVE) && !paused && !finished
 
     fun save() {
         store.progress = progress
@@ -94,12 +100,28 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
         screen = Screen.RACE
     }
 
+    /** Free driving in the 3D city, by day or night as chosen for races. */
+    fun startDrive() {
+        controls = ControlState(settings.controls, settings.autoThrottle)
+        session = DriveSession(CarCatalog.byId(carId), scene.time == TimeOfDay.NIGHT)
+        paused = false
+        finished = false
+        screen = Screen.DRIVE
+    }
+
     fun nextLevel() {
         level = (level + 1).coerceAtMost(progress.unlockedLevel)
         startRace()
     }
 
     fun pause() {
+        if (screen == Screen.DRIVE) {
+            session?.paused = true
+            paused = true
+            controls.release()
+            audio.silenceEngine()
+            return
+        }
         val current = race ?: return
         if (screen != Screen.RACE || finished) return
         current.pause()
@@ -111,6 +133,8 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
 
     fun resume() {
         race?.resume()
+        session?.paused = false
+        controls.release()
         paused = false
         view?.resume()
     }
@@ -129,6 +153,7 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
         save()
         race = null
         view = null
+        session = null
         screen = Screen.MENU
     }
 }
@@ -137,14 +162,15 @@ class AppState(val store: GameStore, val audio: AudioEngine, val updates: Update
 fun CarzApp(state: AppState) {
     BackHandler(enabled = state.screen != Screen.MENU) {
         when {
-            state.screen != Screen.RACE -> state.screen = Screen.MENU
+            state.screen != Screen.RACE && state.screen != Screen.DRIVE -> state.screen = Screen.MENU
             state.finished -> state.quit()
             state.paused -> state.resume()
             else -> state.pause()
         }
     }
 
-    ArcadeBackground(Modifier.fillMaxSize(), state.scene) {
+    val covered = state.screen == Screen.RACE || state.screen == Screen.DRIVE
+    ArcadeBackground(Modifier.fillMaxSize(), state.scene, live = !covered) {
         val back = { state.screen = Screen.MENU }
         when (state.screen) {
             Screen.MENU -> MainMenuScreen(
@@ -153,6 +179,7 @@ fun CarzApp(state: AppState) {
                 progress = state.progress,
                 scene = state.scene,
                 onRace = { state.screen = Screen.SETUP },
+                onDrive = state::startDrive,
                 onLevels = { state.screen = Screen.LEVELS },
                 onGarage = { state.screen = Screen.GARAGE },
                 onSettings = { state.screen = Screen.SETTINGS }
@@ -178,6 +205,7 @@ fun CarzApp(state: AppState) {
                 }, state.store::clearRecords, state.updates, back)
             }
             Screen.RACE -> RaceScreen(state)
+            Screen.DRIVE -> DriveScreen(state)
         }
         // Only over the main menu, never in the middle of a race.
         val updates = state.updates
@@ -212,5 +240,27 @@ private fun RaceScreen(state: AppState) {
                 state::nextLevel, state::startRace, state::quit
             )
         }
+    }
+}
+
+@Composable
+private fun DriveScreen(state: AppState) {
+    val session = state.session ?: return
+    Box(Modifier.fillMaxSize()) {
+        key(session) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context -> CityView(context, session, state.controls, state.audio) }
+            )
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    DriveHud(context, session, state.controls, state.settings.tiltSensitivity, state.audio, state::pause)
+                },
+                // The HUD stops redrawing while paused; this restarts it.
+                update = { if (!state.paused) it.invalidate() }
+            )
+        }
+        if (state.paused) PauseOverlay(state::resume, state::startDrive, state::quit)
     }
 }

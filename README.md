@@ -6,6 +6,7 @@ A colourful arcade racing game for Android. Race through city streets and countr
 Quick races with no account and no ads. Racing works offline; the internet is only used to look for new versions on GitHub. A race takes a few minutes, and your best score and time are kept for each level.
 
 ## What you get
+- **Dhaka 3D (beta):** free driving in a 3D city inspired by Bhashantek, Dewanpara and Mirpur, with Bangladeshi traffic (buses, CNGs, rickshaws, trucks and more), Bengali signboards, traffic lights, people and left-hand roads. The street layout is hand-made, not a survey of the real one
 - 25 levels in 5 cups; finish in the top 3 to open the next one
 - City or village roads, by day or by night, chosen before every race
 - 16 original cars that unlock as you advance

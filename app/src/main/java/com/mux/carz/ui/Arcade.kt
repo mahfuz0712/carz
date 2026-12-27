@@ -117,9 +117,12 @@ fun ArcadeButton(
 
 /** The chosen place, driving by behind the menus. */
 @Composable
-fun ArcadeBackground(modifier: Modifier = Modifier, scene: Scene, content: @Composable () -> Unit) {
+fun ArcadeBackground(
+    modifier: Modifier = Modifier, scene: Scene, live: Boolean = true, content: @Composable () -> Unit
+) {
     Box(modifier.background(Palette.sky)) {
-        ScenePreview(scene, Modifier.matchParentSize(), moving = true)
+        // Races and free drives cover the whole screen, so nothing is painted behind them.
+        if (live) ScenePreview(scene, Modifier.matchParentSize(), moving = true)
         content()
     }
 }

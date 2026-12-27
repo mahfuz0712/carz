@@ -32,6 +32,14 @@ class AudioEngine {
         boost = false
     }
 
+    /** A vehicle horn; smaller vehicles sound higher. */
+    fun horn(pitch: Float) {
+        if (!effectsEnabled || !running) return
+        queued.add(Voice(hornSound, pitch))
+    }
+
+    private val hornSound by lazy { Synth.tone(440f, 0.28f) }
+
     fun play(event: RaceEvent, pitch: Float = 1f) {
         if (!effectsEnabled || !running) return
         val data = when (event) {

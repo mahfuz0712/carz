@@ -87,6 +87,7 @@ fun MainMenuScreen(
     progress: Progress,
     scene: Scene,
     onRace: () -> Unit,
+    onDrive: () -> Unit,
     onLevels: () -> Unit,
     onGarage: () -> Unit,
     onSettings: () -> Unit
@@ -113,6 +114,7 @@ fun MainMenuScreen(
         ) {
             val width = Modifier.fillMaxWidth()
             ArcadeButton("RACE ▶", width, Palette.green, size = 22.sp, onClick = onRace)
+            ArcadeButton("DHAKA 3D (BETA)", width, Palette.red, onClick = onDrive)
             ArcadeButton("LEVELS", width, onClick = onLevels)
             ArcadeButton("GARAGE", width, Palette.orange, onClick = onGarage)
             ArcadeButton("SETTINGS", width, Palette.muted, onClick = onSettings)
