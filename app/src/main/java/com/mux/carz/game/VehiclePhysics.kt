@@ -5,10 +5,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 object VehiclePhysics {
-    const val BARRIER = 10f
+    /** The furthest a car can stray; buildings and trees stand beyond this. */
+    const val BARRIER = 13f
+    private const val GRAVITY = 20f
+    private const val AIR_STEERING = 0.45f
     private const val COAST_DRAG = 6f
-    private const val OFFROAD_DRAG = 26f
-    private const val OFFROAD_LIMIT = 0.35f
+    private const val OFFROAD_DRAG = 20f
+    private const val OFFROAD_LIMIT = 0.52f
     private const val CURVE_PULL = 1.5f
     private const val NITRO_DRAIN_SECONDS = 3.5f
     private const val NITRO_REFILL_SECONDS = 18f
@@ -35,14 +38,15 @@ object VehiclePhysics {
             else -> v - COAST_DRAG * dt
         }
 
-        if (abs(car.x) > Track.ROAD_HALF_WIDTH && v > spec.topSpeed * OFFROAD_LIMIT) {
+        if (!car.airborne && abs(car.x) > Track.ROAD_HALF_WIDTH && v > spec.topSpeed * OFFROAD_LIMIT) {
             v -= OFFROAD_DRAG * dt
         }
         car.speed = max(0f, v)
 
-        val grip = min(1f, car.speed / 20f)
+        car.steer = input.steer.coerceIn(-1f, 1f)
+        val grip = min(1f, car.speed / 20f) * if (car.airborne) AIR_STEERING else 1f
         val speedRatio = car.speed / spec.topSpeed
-        car.x += input.steer.coerceIn(-1f, 1f) * spec.handling * grip * dt
+        car.x += car.steer * spec.handling * grip * dt
         car.x -= curve * speedRatio * speedRatio * CURVE_PULL * dt
 
         if (abs(car.x) > BARRIER) {
@@ -50,6 +54,20 @@ object VehiclePhysics {
             car.speed = max(0f, car.speed - OFFROAD_DRAG * dt)
         }
         car.distance += car.speed * dt
+
+        if (car.air > 0f || car.lift > 0f) {
+            car.lift -= GRAVITY * dt
+            car.air += car.lift * dt
+            if (car.air <= 0f) {
+                car.air = 0f
+                car.lift = 0f
+            }
+        }
+    }
+
+    /** Throws a car off a ramp; faster cars fly further. */
+    fun jump(car: Car) {
+        car.lift = 3f + car.speed * 0.08f
     }
 
     /** Gear 1..6 for the HUD and engine sound. */

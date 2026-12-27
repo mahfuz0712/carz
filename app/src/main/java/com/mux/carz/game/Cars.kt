@@ -60,6 +60,12 @@ class Car(val spec: CarSpec, val isPlayer: Boolean) {
     var speed = 0f
     var nitro = 1f
     var boosting = false
+    /** Steering applied on the last step, -1..1; the painter leans the car with it. */
+    var steer = 0f
+    /** Metres above the road and vertical speed while jumping. */
+    var air = 0f
+    var lift = 0f
+    val airborne: Boolean get() = air > 0f
     var finishTime: Float? = null
 }
 

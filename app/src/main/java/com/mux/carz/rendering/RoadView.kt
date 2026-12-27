@@ -12,6 +12,13 @@ class RoadView {
     /** Segment number (not wrapped) of the nearest slice. */
     var base = 0
     lateinit var track: Track
+    /** Race time, for things that move by themselves. */
+    var time = 0f
+    /** Where the player is, so that people can get out of the way. */
+    var playerDistance = 0f
+    var playerX = 0f
+    /** Height of the nearest ground in front of each slice; anything below it is behind a hill. */
+    val clips = FloatArray(DRAW_SEGMENTS + 1)
 
     val xs = FloatArray(DRAW_SEGMENTS + 1)
     val ys = FloatArray(DRAW_SEGMENTS + 1)

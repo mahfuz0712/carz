@@ -29,11 +29,14 @@ import com.mux.carz.ui.screens.PauseOverlay
 import com.mux.carz.ui.screens.RaceSetupScreen
 import com.mux.carz.ui.screens.ResultsOverlay
 import com.mux.carz.ui.screens.SettingsScreen
+import com.mux.carz.ui.screens.UpdateOverlay
+import com.mux.carz.update.UpdateController
+import com.mux.carz.update.UpdateStage
 
 enum class Screen { MENU, SETUP, LEVELS, GARAGE, SETTINGS, RACE }
 
 /** Holds what must outlive a single composition: navigation, progress and the running race. */
-class AppState(val store: GameStore, val audio: AudioEngine) {
+class AppState(val store: GameStore, val audio: AudioEngine, val updates: UpdateController) {
     var screen by mutableStateOf(Screen.MENU)
     var progress by mutableStateOf(store.progress)
         private set
@@ -172,10 +175,14 @@ fun CarzApp(state: AppState) {
                     state.store.settings = it
                     state.audio.musicEnabled = it.music
                     state.audio.effectsEnabled = it.effects
-                }, state.store::clearRecords, back)
+                }, state.store::clearRecords, state.updates, back)
             }
             Screen.RACE -> RaceScreen(state)
         }
+        // Only over the main menu, never in the middle of a race.
+        val updates = state.updates
+        val pending = updates.update != null && updates.stage != UpdateStage.CHECKING
+        if (state.screen == Screen.MENU && pending && !updates.dismissed) UpdateOverlay(updates)
     }
 }
 

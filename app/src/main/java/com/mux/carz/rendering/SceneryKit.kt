@@ -68,6 +68,24 @@ object SceneryKit {
         )
     }
 
+    /** Signal on a post with an arm over the road; it cycles green, amber, red. */
+    fun trafficLight(b: Brush, s: EnvironmentStyle, post: Float, head: Float, y: Float, m: Float, phase: Float, haze: Float) {
+        val top = y - m * 6.6f
+        val metal = s.light.apply(0xFF37474F.toInt(), haze)
+        b.rect(post - m * 0.16f, top, post + m * 0.16f, y, metal)
+        b.rect(post, top, head, top + m * 0.22f, metal)
+        b.round(head - m * 0.6f, top, head + m * 0.6f, top + m * 2.9f, m * 0.25f, s.light.apply(0xFF263238.toInt(), haze))
+        val step = phase.mod(8f)
+        val state = if (step < 3.5f) 2 else if (step < 4.5f) 1 else 0
+        for (i in 0 until 3) {
+            val on = i == state
+            val color = if (i == 0) 0xFFFF3D3D.toInt() else if (i == 1) 0xFFFFC21A.toInt() else 0xFF34E06A.toInt()
+            val cy = top + m * (0.58f + i * 0.86f)
+            if (on) b.circle(head, cy, m * 0.75f, withAlpha(color, if (s.night) 80 else 45))
+            b.circle(head, cy, m * 0.35f, if (on) color else shade(color, 0.28f))
+        }
+    }
+
     /** Chequered arch over the start line. */
     fun startGate(b: Brush, s: EnvironmentStyle, view: RoadView, n: Int) {
         val m = view.metre(n)

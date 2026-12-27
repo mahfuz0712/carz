@@ -42,7 +42,9 @@ class CarPainter {
     /** Rear view: [cx] is the centre, [base] the ground line, [w] the car width in pixels. */
     fun draw(
         b: Brush, cx: Float, base: Float, w: Float, spec: CarSpec,
-        braking: Boolean, boosting: Boolean, night: Boolean
+        braking: Boolean, boosting: Boolean, night: Boolean,
+        /** Pixels above the ground while jumping, and steering -1..1 that tips the body. */
+        lift: Float = 0f, lean: Float = 0f
     ) {
         val s = shape(spec.style)
         val h = w * s.height
@@ -52,10 +54,20 @@ class CarPainter {
         val light = shade(paintwork, 1.3f)
         val dark = shade(paintwork, 0.68f)
 
-        b.oval(cx - w * 0.62f, base - h * 0.08f, cx + w * 0.62f, base + h * 0.14f, 0x55000000)
-        val tyre = if (truck) 0.46f else 0.36f
+        b.oval(cx - w * 0.66f, base - h * 0.08f, cx + w * 0.66f, base + h * 0.14f, if (lift > 0f) 0x38000000 else 0x55000000)
+        b.canvas.save()
+        b.canvas.translate(0f, -lift)
+        b.canvas.rotate(lean * 4f, cx, base)
+        // Fat off-road tyres that stick out past the body
+        val tyre = if (truck) 0.62f else 0.54f
         for (side in -1..1 step 2) {
-            b.round(cx + side * w * 0.53f, base - h * tyre, cx + side * w * 0.31f, base, w * 0.05f, TYRE)
+            val outer = cx + side * w * 0.62f
+            val inner = cx + side * w * 0.33f
+            b.round(outer, base - h * tyre, inner, base + h * 0.02f, w * 0.09f, TYRE)
+            for (i in 1 until 4) {
+                val y = base - h * tyre + h * tyre * i / 4f
+                b.rect(outer - side * w * 0.04f, y, inner + side * w * 0.05f, y + h * 0.035f, TREAD)
+            }
         }
 
         // Cabin first, so the body overlaps its lower edge
@@ -65,6 +77,10 @@ class CarPainter {
         cabin(b, cx, half + w * 0.13f, half, deck, roof, h * 0.07f, paintwork)
         cabin(b, cx, half + w * 0.07f, half - w * 0.02f, deck - h * 0.03f, roof + h * 0.08f, h * 0.04f, if (night) GLASS_NIGHT else GLASS)
         b.triangle(cx - half * 0.55f, roof + h * 0.09f, cx - half * 0.15f, roof + h * 0.09f, cx - half * 0.8f, deck - h * 0.05f, 0x40FFFFFF)
+        // The driver, seen through the rear window
+        val helmet = minOf(w * 0.085f, (deck - roof) * 0.42f)
+        b.circle(cx - w * 0.08f, deck - helmet * 0.9f, helmet, trim)
+        b.rect(cx - w * 0.08f - helmet, deck - helmet * 1.15f, cx - w * 0.08f + helmet, deck - helmet * 0.85f, -1)
         // Mirrors
         for (side in -1..1 step 2) {
             b.round(cx + side * (half + w * 0.10f), deck - h * 0.12f, cx + side * (half + w * 0.21f), deck - h * 0.02f, w * 0.02f, paintwork)
@@ -117,11 +133,13 @@ class CarPainter {
             for (side in -1..1 step 2) {
                 val x = cx + side * w * 0.27f
                 val y = base - h * 0.18f
-                b.circle(x, y, w * 0.10f, 0x99FF8F00.toInt())
-                b.circle(x, y, w * 0.065f, 0xFFFFC400.toInt())
-                b.circle(x, y, w * 0.03f, -1)
+                b.triangle(x - w * 0.09f, y, x, y + h * 0.55f, x + w * 0.09f, y, 0x99FF6D00.toInt())
+                b.circle(x, y, w * 0.11f, 0x99FF8F00.toInt())
+                b.circle(x, y, w * 0.07f, 0xFFFFC400.toInt())
+                b.circle(x, y, w * 0.032f, -1)
             }
         }
+        b.canvas.restore()
     }
 
     private fun cabin(
@@ -207,6 +225,7 @@ class CarPainter {
 
     private companion object {
         val TYRE = 0xFF1C1F24.toInt()
+        val TREAD = 0xFF3A404A.toInt()
         val EXHAUST = 0xFF33373D.toInt()
         val PLATE = 0xFFF5F5F5.toInt()
         val GLASS = 0xFF7EC8F2.toInt()

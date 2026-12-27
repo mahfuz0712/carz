@@ -9,7 +9,8 @@ object CollisionSystem {
     const val CAR_WIDTH = 2.1f
 
     fun overlaps(a: Car, b: Car, track: Track): Boolean =
-        abs(track.gap(a.distance, b.distance)) < CAR_LENGTH && abs(b.x - a.x) < CAR_WIDTH
+        abs(a.air - b.air) < 1.4f &&
+            abs(track.gap(a.distance, b.distance)) < CAR_LENGTH && abs(b.x - a.x) < CAR_WIDTH
 
     /** Separates two touching cars and trades speed. Returns true if they touched. */
     fun resolve(a: Car, b: Car, track: Track): Boolean {

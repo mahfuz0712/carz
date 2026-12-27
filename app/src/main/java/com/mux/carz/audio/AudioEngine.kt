@@ -40,6 +40,8 @@ class AudioEngine {
             RaceEvent.CRASH -> crash
             RaceEvent.LAP -> lap
             RaceEvent.FINISH -> fanfare
+            RaceEvent.JUMP, RaceEvent.NITRO -> lap
+            RaceEvent.SMASH -> crash
         } ?: return
         queued.add(Voice(data, pitch))
     }

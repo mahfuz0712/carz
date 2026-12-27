@@ -8,6 +8,7 @@ class VillageScenery : RoadsideScenery {
     private val walls = intArrayOf(c(0xFFFFF0D5), c(0xFFF7C59F), c(0xFFB8E0D2), c(0xFFFFE08A), c(0xFFD9886A))
     private val roofs = intArrayOf(c(0xFFD84B3C), c(0xFFB5532F), c(0xFF3D7AB8), c(0xFF7A8F3C), c(0xFF8E5B46))
     private val stalls = arrayOf("TEA STALL", "FRUITS", "GROCERY", "SWEETS")
+    private val shops = arrayOf("TEA STALL", "PHARMACY", "TAILOR", "GROCERY", "BARBER", "SWEETS", "HARDWARE")
 
     override fun backdrop(brush: Brush, style: EnvironmentStyle, view: RoadView, scroll: Float) {
         hills(brush, style, view, scroll * 0.25f, view.width / 3.2f, 0.21f, c(0xFF5FA8A0), 0.45f, 1)
@@ -52,6 +53,8 @@ class VillageScenery : RoadsideScenery {
         b.canvas.drawPath(path, b.paint)
     }
 
+    private fun lotKind(lot: Int, side: Int): Int = hash(lot * 2 + if (side < 0) 11 else 9001)
+
     override fun structures(brush: Brush, style: EnvironmentStyle, view: RoadView, n: Int) {
         val index = view.index(n)
         val into = index % LOT
@@ -62,10 +65,11 @@ class VillageScenery : RoadsideScenery {
         if (far <= n) return
         val lot = index / LOT
         for (side in -1..1 step 2) {
-            val seed = hash(lot * 2 + if (side < 0) 11 else 9001)
-            when (seed % 5) {
+            val seed = lotKind(lot, side)
+            when (seed % 7) {
                 0, 1 -> house(brush, style, view, n, far, side, seed, into == 0)
                 2 -> if (into == 0) stall(brush, style, view, n, side, seed)
+                3, 4 -> shop(brush, style, view, n, far, side, seed, into == 0)
                 else -> Unit
             }
         }
@@ -74,7 +78,7 @@ class VillageScenery : RoadsideScenery {
     private fun house(
         b: Brush, s: EnvironmentStyle, view: RoadView, near: Int, far: Int, side: Int, seed: Int, front: Boolean
     ) {
-        val face = 10f + seed / 9 % 4
+        val face = 16f + seed / 9 % 4
         val x1 = view.x(near, side * face)
         val x2 = view.x(far, side * face)
         val o1 = view.x(near, side * (face + 6f))
@@ -122,6 +126,53 @@ class VillageScenery : RoadsideScenery {
         }
     }
 
+    /** A single-storey village shop: open counter, tin roof and a painted signboard. */
+    private fun shop(
+        b: Brush, s: EnvironmentStyle, view: RoadView, near: Int, far: Int, side: Int, seed: Int, front: Boolean
+    ) {
+        val face = 15f
+        val x1 = view.x(near, side * face)
+        val x2 = view.x(far, side * face)
+        val outer = view.x(near, side * (face + 5.5f))
+        if ((side > 0 && minOf(x1, x2) > view.width) || (side < 0 && maxOf(x1, x2) < 0f)) return
+        val m1 = view.metre(near)
+        val m2 = view.metre(far)
+        val y1 = view.ys[near]
+        val y2 = view.ys[far]
+        val haze = view.haze(near)
+        val wall = walls[seed / 3 % walls.size]
+        val accent = roofs[seed / 7 % roofs.size]
+        val inside = if (s.night) c(0xFFFFD36B) else s.light.apply(c(0xFF6D4C41), haze)
+
+        b.quad(x1, y1, x1, y1 - m1 * 3.6f, x2, y2 - m2 * 3.6f, x2, y2, s.light.apply(shade(wall, 0.84f), haze))
+        if (m1 > 2.5f) {
+            sidePanel(b, x1, x2, y1, y2, m1, m2, 0.08f, 0.92f, 1f, 2.6f, inside)
+            val goods = s.light.apply(c(0xFFFFB300), haze)
+            for (i in 0 until 4) sidePanel(b, x1, x2, y1, y2, m1, m2, 0.16f + i * 0.19f, 0.26f + i * 0.19f, 1f, 1.55f, goods)
+        }
+        // Tin awning over the road side and a flat roof edge
+        val o1 = view.x(near, side * (face - 1.5f))
+        val o2 = view.x(far, side * (face - 1.5f))
+        b.quad(x1, y1 - m1 * 3.4f, o1, y1 - m1 * 2.8f, o2, y2 - m2 * 2.8f, x2, y2 - m2 * 3.4f, s.light.apply(accent, haze))
+        b.quad(x1, y1 - m1 * 3.6f, x1, y1 - m1 * 4f, x2, y2 - m2 * 4f, x2, y2 - m2 * 3.6f, s.light.apply(shade(accent, 0.75f), haze))
+        if (!front) return
+        val l = minOf(x1, outer)
+        val r = maxOf(x1, outer)
+        val width = r - l
+        b.rect(l, y1 - m1 * 3.8f, r, y1, s.light.apply(wall, haze))
+        if (m1 < 2f) return
+        b.rect(l + width * 0.1f, y1 - m1 * 2.4f, r - width * 0.1f, y1 - m1 * 0.1f, inside)
+        b.rect(l + width * 0.1f, y1 - m1 * 1.1f, r - width * 0.1f, y1, s.light.apply(c(0xFFC8915A), haze))
+        for (i in 0 until 5) {
+            val item = if (hash(seed + i) % 2 == 0) c(0xFFE53935) else c(0xFF43A047)
+            b.circle(l + width * (0.2f + i * 0.15f), y1 - m1 * 1.3f, m1 * 0.2f, s.light.apply(item, haze))
+        }
+        b.round(l - m1 * 0.3f, y1 - m1 * 4.4f, r + m1 * 0.3f, y1 - m1 * 2.8f, m1 * 0.25f, s.light.apply(shade(accent, 0.9f), haze))
+        val name = shops[seed / 11 % shops.size]
+        val size = minOf(m1 * 1.1f, width * 0.95f / (name.length * 0.62f))
+        b.text(name, (l + r) / 2f, y1 - m1 * 3.6f + size * 0.34f, size, if (s.night) c(0xFFFFF6D5) else -1)
+    }
+
     private fun sidePanel(
         b: Brush, x1: Float, x2: Float, y1: Float, y2: Float, m1: Float, m2: Float,
         from: Float, to: Float, low: Float, high: Float, color: Int
@@ -137,7 +188,7 @@ class VillageScenery : RoadsideScenery {
 
     private fun stall(b: Brush, s: EnvironmentStyle, view: RoadView, n: Int, side: Int, seed: Int) {
         val m = view.metre(n)
-        val x = view.x(n, side * 11f)
+        val x = view.x(n, side * 15.5f)
         if (x < -m * 4f || x > view.width + m * 4f) return
         val y = view.ys[n]
         val haze = view.haze(n)
@@ -174,37 +225,44 @@ class VillageScenery : RoadsideScenery {
         val haze = view.haze(n)
         val w = view.width
         if (index % POLES == 0) pole(brush, style, view, n, haze)
+        if (index % SIGNALS == SIGNALS / 2 + 1) {
+            val phase = view.time + index / SIGNALS * 3.1f
+            SceneryKit.trafficLight(brush, style, view.x(n, -13.5f), view.x(n, -4f), y, m, phase, haze)
+            SceneryKit.trafficLight(brush, style, view.x(n, 13.5f), view.x(n, 4f), y, m, phase, haze)
+        }
         for (side in -1..1 step 2) {
             val seed = hash(index * 2 + side + 5)
             // Trees at mixed distances, keeping house fronts clear
             if (index % 3 == 0) {
-                val lateral = if (seed % 3 == 0) 8.6f else 17f + seed % 17
+                // Not in front of a shop or stall.
+                val trading = lotKind(index / LOT, side) % 7 in 2..4
+                val lateral = if (seed % 3 == 0 && !trading) 14.2f else 22f + seed % 17
                 val x = view.x(n, side * lateral)
                 if (x > -m * 6f && x < w + m * 6f) {
                     when (seed / 5 % 7) {
                         0, 1, 2 -> SceneryKit.tree(brush, style, x, y, m, seed, haze)
                         3 -> SceneryKit.pine(brush, style, x, y, m, seed, haze)
                         4 -> SceneryKit.bush(brush, style, x, y, m, seed, haze)
-                        5 -> if (lateral > 12f) haystack(brush, style, x, y, m, haze)
+                        5 -> if (lateral > 15f) haystack(brush, style, x, y, m, haze)
                     }
                 }
             }
             if (index % 3 == 1 && seed % 2 == 0) {
-                val x = view.x(n, side * (8.2f + seed % 3))
+                val x = view.x(n, side * (13.8f + seed % 2))
                 if (x > -m * 2f && x < w + m * 2f) SceneryKit.bush(brush, style, x, y, m * 0.6f, seed / 3, haze)
             }
             // Wooden fence along some stretches
             if (n < RoadView.DRAW_SEGMENTS && (index / 24 + side) % 3 == 0) fence(brush, style, view, n, side, haze)
         }
-        if (index % 24 == 12) SceneryKit.lamp(brush, style, view.x(n, 7.6f), y, m * 0.9f, -1, haze)
-        if (index % 38 == 17) signpost(brush, style, view.x(n, -7.8f), y, m, index / 38, haze)
+        if (index % 24 == 12) SceneryKit.lamp(brush, style, view.x(n, 13.6f), y, m * 0.9f, -1, haze)
+        if (index % 38 == 17) signpost(brush, style, view.x(n, -13.6f), y, m, index / 38, haze)
     }
 
     private fun fence(b: Brush, s: EnvironmentStyle, view: RoadView, n: Int, side: Int, haze: Float) {
         val m1 = view.metre(n)
         val m2 = view.metre(n + 1)
-        val x1 = view.x(n, side * 7.8f)
-        val x2 = view.x(n + 1, side * 7.8f)
+        val x1 = view.x(n, side * 14.2f)
+        val x2 = view.x(n + 1, side * 14.2f)
         val y1 = view.ys[n]
         val y2 = view.ys[n + 1]
         val wood = s.light.apply(c(0xFFF2E3C6), haze)
@@ -215,14 +273,14 @@ class VillageScenery : RoadsideScenery {
 
     private fun pole(b: Brush, s: EnvironmentStyle, view: RoadView, n: Int, haze: Float) {
         val m = view.metre(n)
-        val x = view.x(n, -9.4f)
+        val x = view.x(n, -14.6f)
         val y = view.ys[n]
         val wood = s.light.apply(c(0xFF6D4C41), haze)
         b.rect(x - m * 0.14f, y - m * 8f, x + m * 0.14f, y, wood)
         b.rect(x - m * 1.1f, y - m * 7.6f, x + m * 1.1f, y - m * 7.35f, wood)
         val next = n + POLES
         if (next > RoadView.DRAW_SEGMENTS) return
-        val fx = view.x(next, -9.4f)
+        val fx = view.x(next, -14.6f)
         val fy = view.ys[next]
         val fm = view.metre(next)
         val wire = withAlpha(s.light.apply(c(0xFF37383C), haze), 170)
@@ -253,11 +311,13 @@ class VillageScenery : RoadsideScenery {
         b.text(label, x, y - m * 2.75f, m * 0.55f, s.light.apply(c(0xFF4A2511)))
     }
 
-    private companion object {
-        const val LOT = 11
-        const val LENGTH = 3
-        const val POLES = 9
+    companion object {
+        /** Segments between traffic lights. */
+        const val SIGNALS = 70
+        private const val LOT = 8
+        private const val LENGTH = 4
+        private const val POLES = 9
 
-        fun c(v: Long) = v.toInt()
+        private fun c(v: Long) = v.toInt()
     }
 }

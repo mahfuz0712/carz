@@ -29,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mux.carz.update.UpdateController
+import com.mux.carz.update.UpdateStage
 import com.mux.carz.AppInfo
 import com.mux.carz.BuildConfig
 import com.mux.carz.core.ControlMode
@@ -261,6 +263,7 @@ fun SettingsScreen(
     gyroSupported: Boolean,
     onChange: (Settings) -> Unit,
     onClearRecords: () -> Unit,
+    updates: UpdateController,
     onBack: () -> Unit
 ) {
     var cleared by remember { mutableStateOf(false) }
@@ -298,6 +301,20 @@ fun SettingsScreen(
                     cleared = true
                 }
                 ArcadeText("Version ${BuildConfig.VERSION_NAME}", color = Palette.muted, size = 12.sp)
+                val found = updates.update
+                ArcadeButton(
+                    when {
+                        updates.stage == UpdateStage.CHECKING -> "CHECKING…"
+                        found != null -> "UPDATE TO ${found.version}"
+                        updates.stage == UpdateStage.CURRENT -> "YOU HAVE THE LATEST VERSION"
+                        updates.stage == UpdateStage.FAILED -> "CHECK FAILED - TRY AGAIN"
+                        else -> "CHECK FOR UPDATE"
+                    },
+                    color = if (found != null) Palette.green else Palette.blue
+                ) { if (found != null) updates.install() else updates.check() }
+                if (updates.stage == UpdateStage.DOWNLOADING) {
+                    ArcadeText("Downloading… ${(updates.progress * 100).toInt()}%", color = Palette.blue)
+                }
             }
         }
     }

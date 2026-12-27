@@ -24,6 +24,8 @@ import com.mux.carz.ui.ArcadeCard
 import com.mux.carz.ui.ArcadeText
 import com.mux.carz.ui.ArcadeTitle
 import com.mux.carz.ui.Palette
+import com.mux.carz.update.UpdateController
+import com.mux.carz.update.UpdateStage
 import com.mux.carz.utils.formatTime
 
 @Composable
@@ -83,6 +85,30 @@ fun ResultsOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ArcadeButton("RETRY", onClick = onRestart)
                 ArcadeButton("MAIN MENU", onClick = onQuit)
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateOverlay(updates: UpdateController) {
+    val update = updates.update ?: return
+    Dimmed {
+        ArcadeCard(Modifier.width(340.dp).verticalScroll(rememberScrollState())) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArcadeTitle("NEW UPDATE", 28.sp, color = Palette.orange)
+                ArcadeText("Carz ${update.version}  •  ${"%.1f".format(update.size / 1_048_576f)} MB", bold = true)
+                when (updates.stage) {
+                    UpdateStage.DOWNLOADING ->
+                        ArcadeText("Downloading… ${(updates.progress * 100).toInt()}%", color = Palette.blue, bold = true)
+                    UpdateStage.READY -> ArcadeText("Confirm the install on the Android screen.", color = Palette.green)
+                    UpdateStage.FAILED -> ArcadeText("Update failed. Check the internet and try again.", color = Palette.red)
+                    else -> ArcadeText("Your cars, coins and records are kept.", color = Palette.muted, size = 12.sp)
+                }
+                if (updates.stage != UpdateStage.DOWNLOADING) {
+                    ArcadeButton("UPDATE NOW", Modifier.fillMaxWidth(), Palette.green, onClick = updates::install)
+                    ArcadeButton("LATER", Modifier.fillMaxWidth(), Palette.muted) { updates.dismissed = true }
+                }
             }
         }
     }

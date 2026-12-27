@@ -1,10 +1,11 @@
 package com.mux.carz.game
 
+import kotlin.math.abs
 import kotlin.math.ceil
 
 enum class RacePhase { COUNTDOWN, RACING, FINISHED }
 
-enum class RaceEvent { COUNT, GO, CRASH, LAP, FINISH }
+enum class RaceEvent { COUNT, GO, CRASH, LAP, FINISH, JUMP, NITRO, SMASH }
 
 class Race(val level: Level, playerSpec: CarSpec) {
     val track: Track = level.track
@@ -27,6 +28,11 @@ class Race(val level: Level, playerSpec: CarSpec) {
     var result: ScoreBreakdown? = null
         private set
 
+    /** The lap on which each track feature was last taken or knocked over by the player. */
+    private val takenOnLap = IntArray(level.track.features.size) { -1 }
+    /** Race time of the last thing knocked over, for the debris effect. */
+    var smashedAt = -10f
+        private set
     private var lapStartedAt = 0f
     private var driven = 0f
     private var lapsDone = 0
@@ -104,11 +110,44 @@ class Race(val level: Level, playerSpec: CarSpec) {
             VehiclePhysics.step(driver.car, choice, track.curveAt(driver.car.distance), dt)
         }
         resolveCollisions()
+        hitFeatures()
 
         for (car in cars) {
             if (car.finishTime == null && car.distance >= finishDistance) car.finishTime = time
         }
         trackPlayerLaps()
+    }
+
+    /** True when the feature at [index] is gone for the lap the player is on. */
+    fun isTaken(index: Int): Boolean = takenOnLap[index] == (player.distance / track.length).toInt()
+
+    private fun hitFeatures() {
+        val features = track.features
+        for (i in features.indices) {
+            val feature = features[i]
+            for (car in cars) {
+                if (car.airborne) continue
+                val gap = track.gap(car.distance, feature.distance)
+                val reach = if (feature.kind == FeatureKind.RAMP) 1.9f else 1.6f
+                if (abs(gap) > 2.5f || abs(car.x - feature.x) > reach) continue
+                if (feature.kind == FeatureKind.RAMP) {
+                    if (car.speed > MIN_JUMP_SPEED) {
+                        VehiclePhysics.jump(car)
+                        if (car.isPlayer) events += RaceEvent.JUMP
+                    }
+                } else if (car.isPlayer && !isTaken(i)) {
+                    takenOnLap[i] = (car.distance / track.length).toInt()
+                    if (feature.smashable) {
+                        car.speed *= SMASH_SLOWDOWN
+                        smashedAt = time
+                        events += RaceEvent.SMASH
+                    } else {
+                        car.nitro = minOf(1f, car.nitro + NITRO_PICKUP)
+                        events += RaceEvent.NITRO
+                    }
+                }
+            }
+        }
     }
 
     private fun resolveCollisions() {
@@ -168,5 +207,8 @@ class Race(val level: Level, playerSpec: CarSpec) {
         const val OPPONENTS = 5
         const val MIN_EARNING_SPEED = 10f
         const val COUNTDOWN_SECONDS = 3f
+        private const val MIN_JUMP_SPEED = 15f
+        private const val SMASH_SLOWDOWN = 0.94f
+        private const val NITRO_PICKUP = 0.45f
     }
 }

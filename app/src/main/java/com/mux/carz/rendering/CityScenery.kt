@@ -10,7 +10,7 @@ class CityScenery : RoadsideScenery {
         c(0xFFBA68C8), c(0xFFF06292), c(0xFFFFF1DA), c(0xFF4DB6AC)
     )
     private val towers = intArrayOf(c(0xFF5C8FD6), c(0xFF3FA7B8), c(0xFF8C7BD1), c(0xFF6F8CA8))
-    private val shopNames = arrayOf("CAFE", "BAKERY", "MARKET", "BOOKS", "PIZZA", "TOYS", "FLOWERS", "JUICE BAR")
+    private val shopNames = arrayOf("CAFE", "BAKERY", "MARKET", "BOOKS", "PIZZA", "TOYS", "FLOWERS", "JUICE BAR", "PHARMACY", "MOBILES")
     private val accents = intArrayOf(c(0xFFE53935), c(0xFF1E88E5), c(0xFF43A047), c(0xFFFB8C00))
 
     override fun backdrop(brush: Brush, style: EnvironmentStyle, view: RoadView, scroll: Float) {
@@ -68,7 +68,13 @@ class CityScenery : RoadsideScenery {
     private fun lot(
         b: Brush, s: EnvironmentStyle, view: RoadView, near: Int, far: Int, side: Int, seed: Int, front: Boolean
     ) {
-        val kind = seed % 4
+        // Half of all lots are shops.
+        val kind = when (seed % 6) {
+            0 -> TOWER
+            1 -> FLATS
+            5 -> BRICK
+            else -> SHOP
+        }
         val height = when (kind) {
             TOWER -> 15f + seed / 7 % 10
             FLATS -> 9f + seed / 7 % 4
@@ -258,20 +264,25 @@ class CityScenery : RoadsideScenery {
             when {
                 index % 8 == 2 -> SceneryKit.lamp(brush, style, x, y, m, -side, haze)
                 index % 8 == 6 -> {
-                    val tx = view.x(n, side * 9.3f)
+                    val tx = view.x(n, side * 13.9f)
                     if (seed % 3 == 0) palm(brush, style, tx, y, m, seed, haze)
                     else SceneryKit.tree(brush, style, tx, y, m * 0.85f, seed, haze)
                 }
-                index % 8 == 0 && seed % 2 == 0 -> planter(brush, style, view.x(n, side * 8.4f), y, m, seed, haze)
-                index % 8 == 4 && seed % 3 == 0 -> bench(brush, style, view.x(n, side * 10.5f), y, m, haze)
+                index % 8 == 0 && seed % 2 == 0 -> planter(brush, style, view.x(n, side * 13.6f), y, m, seed, haze)
+                index % 8 == 4 && seed % 3 == 0 -> bench(brush, style, view.x(n, side * 14.4f), y, m, haze)
             }
             // Greenery filling the gap between two buildings
             if (index % LOT == LENGTH + 1) {
-                SceneryKit.tree(brush, style, view.x(n, side * 15f), y, m, seed / 7, haze)
-                SceneryKit.bush(brush, style, view.x(n, side * 13f), y, m, seed / 11, haze)
+                SceneryKit.tree(brush, style, view.x(n, side * 18f), y, m, seed / 7, haze)
+                SceneryKit.bush(brush, style, view.x(n, side * 16f), y, m, seed / 11, haze)
             }
         }
-        if (index % 46 == 23) trafficLight(brush, style, view.x(n, -KERBSIDE), view.x(n, -2.5f), y, m, (index / 46) % 3, haze)
+        if (index % SIGNALS == SIGNALS / 2 + 1) {
+            val phase = view.time + index / SIGNALS * 2.7f
+            for (side in -1..1 step 2) {
+                SceneryKit.trafficLight(brush, style, view.x(n, side * KERBSIDE), view.x(n, side * 4f), y, m, phase, haze)
+            }
+        }
         if (index % 34 == 9) sign(brush, style, view.x(n, KERBSIDE), y, m, index / 34, haze)
     }
 
@@ -300,23 +311,6 @@ class CityScenery : RoadsideScenery {
         SceneryKit.bush(b, s, x, y - m * 0.4f, m * 0.6f, seed, haze)
     }
 
-    private fun trafficLight(
-        b: Brush, s: EnvironmentStyle, post: Float, head: Float, y: Float, m: Float, state: Int, haze: Float
-    ) {
-        val top = y - m * 6.6f
-        val metal = s.light.apply(c(0xFF37474F), haze)
-        b.rect(post - m * 0.14f, top, post + m * 0.14f, y, metal)
-        b.rect(post, top, head, top + m * 0.2f, metal)
-        b.round(head - m * 0.55f, top, head + m * 0.55f, top + m * 2.7f, m * 0.25f, s.light.apply(c(0xFF263238), haze))
-        for (i in 0 until 3) {
-            val on = i == state
-            val color = if (i == 0) c(0xFFFF3D3D) else if (i == 1) c(0xFFFFC21A) else c(0xFF34E06A)
-            val cy = top + m * (0.55f + i * 0.8f)
-            if (on && s.night) b.circle(head, cy, m * 0.8f, withAlpha(color, 70))
-            b.circle(head, cy, m * 0.32f, if (on) color else shade(color, 0.28f))
-        }
-    }
-
     private fun sign(b: Brush, s: EnvironmentStyle, x: Float, y: Float, m: Float, which: Int, haze: Float) {
         b.rect(x - m * 0.08f, y - m * 2.8f, x + m * 0.08f, y, s.light.apply(c(0xFFB0BEC5), haze))
         val cy = y - m * 3.6f
@@ -340,12 +334,12 @@ class CityScenery : RoadsideScenery {
     private fun bridge(b: Brush, s: EnvironmentStyle, view: RoadView, n: Int, haze: Float) {
         val m = view.metre(n)
         val y = view.ys[n]
-        val l = view.x(n, -12f)
-        val r = view.x(n, 12f)
+        val l = view.x(n, -16f)
+        val r = view.x(n, 16f)
         val under = y - m * 7.2f
         val concrete = s.light.apply(c(0xFFD7CCC0), haze)
         for (side in -1..1 step 2) {
-            val px = view.x(n, side * 9f)
+            val px = view.x(n, side * 14.2f)
             b.rect(px - m * 0.7f, under, px + m * 0.7f, y, s.light.apply(c(0xFFBCAFA2), haze))
         }
         b.rect(l, under - m * 1.4f, r, under, concrete)
@@ -360,17 +354,19 @@ class CityScenery : RoadsideScenery {
         if (s.night) for (side in -1..1 step 2) b.circle(view.x(n, side * 3f), under + m * 0.1f, m * 0.4f, c(0xFFFFE9A8))
     }
 
-    private companion object {
-        const val TOWER = 0
-        const val FLATS = 1
-        const val SHOP = 2
-        const val BRICK = 3
-        const val LOT = 8
-        const val LENGTH = 5
-        const val BRIDGE = 150
-        const val FACE = 14f
-        const val KERBSIDE = 7.4f
+    companion object {
+        /** Segments between traffic lights. */
+        const val SIGNALS = 30
+        private const val TOWER = 0
+        private const val FLATS = 1
+        private const val SHOP = 2
+        private const val BRICK = 3
+        private const val LOT = 8
+        private const val LENGTH = 5
+        private const val BRIDGE = 150
+        private const val FACE = 15.5f
+        private const val KERBSIDE = 13.4f
 
-        fun c(v: Long) = v.toInt()
+        private fun c(v: Long) = v.toInt()
     }
 }

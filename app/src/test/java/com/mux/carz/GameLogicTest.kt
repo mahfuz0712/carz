@@ -22,6 +22,7 @@ import com.mux.carz.core.ControlState
 import com.mux.carz.core.PadButton
 import com.mux.carz.game.VehiclePhysics
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -300,5 +301,38 @@ class EnvironmentTest {
         val day = EnvironmentStyle.of(Scene(time = TimeOfDay.DAY)).light
         assertEquals(-1, day.apply(-1))
         assertNotEquals(-1, night.apply(-1))
+    }
+}
+
+class VersionTest {
+    @Test fun onlyHigherVersionsAreUpdates() {
+        assertTrue(com.mux.carz.utils.Version.isNewer("1.0.2", "1.0.1"))
+        assertTrue(com.mux.carz.utils.Version.isNewer("1.0.10", "1.0.9"))
+        assertTrue(com.mux.carz.utils.Version.isNewer("v2.0", "1.9.9"))
+        assertFalse(com.mux.carz.utils.Version.isNewer("1.0.1", "1.0.1"))
+        assertFalse(com.mux.carz.utils.Version.isNewer("1.0", "1.0.0"))
+        assertFalse(com.mux.carz.utils.Version.isNewer("nightly", "1.0.1"))
+    }
+}
+
+class TrackFeatureTest {
+    private val track = Levels.get(1).track
+
+    @Test fun hillsCloseTheLoopAndFeaturesAreOnTheTrack() {
+        assertEquals(track.heightAt(0f), track.heightAt(track.length), 0.05f)
+        assertTrue(track.features.isNotEmpty())
+        assertTrue(track.features.all { it.distance in 0f..track.length && abs(it.x) < VehiclePhysics.BARRIER })
+    }
+
+    @Test fun jumpLandsAgain() {
+        val car = Car(CarCatalog.cars[0], isPlayer = true).apply { speed = 40f }
+        VehiclePhysics.jump(car)
+        var highest = 0f
+        repeat(120) {
+            VehiclePhysics.step(car, DriveInput(throttle = true), 0f, 1f / 60f)
+            highest = maxOf(highest, car.air)
+        }
+        assertTrue(highest > 0.5f)
+        assertEquals(0f, car.air, 0.001f)
     }
 }

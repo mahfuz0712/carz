@@ -1,5 +1,7 @@
 package com.mux.carz
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -16,6 +18,8 @@ import com.mux.carz.data.GameStore
 import com.mux.carz.ui.AppState
 import com.mux.carz.ui.CarzApp
 import com.mux.carz.ui.Screen
+import com.mux.carz.update.UpdateController
+import com.mux.carz.update.UpdateJob
 
 class MainActivity : ComponentActivity() {
     private val audio = AudioEngine()
@@ -24,10 +28,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        state = AppState(GameStore(applicationContext), audio)
+        state = AppState(GameStore(applicationContext), audio, UpdateController(applicationContext))
         audio.musicEnabled = state.settings.music
         audio.effectsEnabled = state.settings.effects
         setContent { CarzApp(state) }
+        state.updates.check()
+        UpdateJob.schedule(applicationContext)
+        askForNotifications()
+    }
+
+    /** Asked once; without it the game still shows updates when it is opened. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("updates", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        prefs.edit().putBoolean("asked", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
