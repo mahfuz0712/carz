@@ -2,19 +2,15 @@ name: Android Build
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, godot ]
   pull_request:
   workflow_dispatch:
     inputs:
       build_type:
         description: APK variant to build
         type: choice
-        options: [ debug, release, both ]
+        options: [ debug, release ]
         default: debug
-      allow_unsigned:
-        description: Build an UNSIGNED release if signing secrets are missing
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -24,6 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+      GODOT_VERSION: 4.7.2-stable
     outputs:
       publish: ${{ steps.release.outputs.publish }}
       version: ${{ steps.meta.outputs.version }}
@@ -69,61 +66,63 @@ jobs:
           packages: ''
 
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot and its Android templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION"
+          mkdir -p ~/godot ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+          curl -sSfL -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          curl -sSfL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q -j /tmp/templates.tpz templates/android_release.apk templates/android_debug.apk templates/version.txt \
+            -d ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
 
       - name: Prepare release signing
-        if: env.BUILD_TYPE != 'debug'
+        if: env.BUILD_TYPE == 'release'
         env:
           KEYSTORE_BASE64: ${{ secrets.CARZ_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.CARZ_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.CARZ_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.CARZ_KEY_PASSWORD }}
-          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-            {
-              echo "CARZ_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
-              echo "CARZ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-              echo "CARZ_KEY_ALIAS=$KEY_ALIAS"
-              echo "CARZ_KEY_PASSWORD=$KEY_PASSWORD"
-            } >> "$GITHUB_ENV"
-            echo "SUFFIX=release" >> "$GITHUB_ENV"
-          elif [ "$ALLOW_UNSIGNED" = "true" ]; then
-            echo "::warning::Release APK will be UNSIGNED and cannot be installed until signed."
-            echo "SUFFIX=release-unsigned" >> "$GITHUB_ENV"
-          else
-            echo "::error::Signing secrets missing. Add the four CARZ_* secrets or tick allow_unsigned."
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets missing. Add the four CARZ_* secrets."
             exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          {
+            echo "CARZ_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "CARZ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CARZ_KEY_ALIAS=$KEY_ALIAS"
+            echo "CARZ_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
-      - name: Test version parsing
-        run: ./gradlew -p buildSrc test
+      - name: Build APK
+        env:
+          SLUG: ${{ steps.meta.outputs.slug }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          export GODOT="$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          name="$SLUG-arm64-v8a-$VERSION.apk"
+          [ "$BUILD_TYPE" = debug ] && name="$SLUG-arm64-v8a-$VERSION-debug.apk"
+          tools/build_apk.sh "$BUILD_TYPE" "out/$name"
 
-      - name: Test and build debug
-        if: env.BUILD_TYPE != 'release'
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
-
-      - name: Test and build release
-        if: env.BUILD_TYPE != 'debug'
-        run: ./gradlew testReleaseUnitTest assembleRelease --stacktrace
-
-      - name: Upload debug APK
-        if: env.BUILD_TYPE != 'release'
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-debug
-          path: app/build/outputs/apk/debug/${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-debug.apk
-          if-no-files-found: error
-
-      - name: Upload release APK
-        if: env.BUILD_TYPE != 'debug'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}
-          path: app/build/outputs/apk/release/${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.SUFFIX }}.apk
+          name: ${{ steps.meta.outputs.slug }}-${{ steps.meta.outputs.version }}-${{ env.BUILD_TYPE }}
+          path: out/*.apk
           if-no-files-found: error
 
   publish:
@@ -146,9 +145,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          built=$(ls ./*-"$VERSION"-release.apk)
-          apk="${built%-"$VERSION"-release.apk}-arm64-v8a-$VERSION.apk"
-          mv "$built" "$apk"
+          apk=$(ls ./*-arm64-v8a-"$VERSION".apk)
           gh release create "$VERSION" "$apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

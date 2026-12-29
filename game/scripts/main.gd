@@ -1,0 +1,636 @@
+extends Node3D
+## The game: driving, traffic, trips between cities, progress and menus.
+
+const LATEST := "https://api.github.com/repos/mahfuz0712/carz/releases/latest"
+const CAMERAS := ["পেছন থেকে", "গাড়ির ভেতর", "বনেট", "দূর থেকে"]
+const TRACKS := ["City Drive", "Monsoon", "Highway Rush", "Old Town"]
+const CONTROLS := {"BUTTONS": "বাটন", "GYRO": "ফোন কাত করে", "MOUSE": "মাউস", "GAMEPAD": "গেমপ্যাড"}
+const TIMES := {"DAY": "দিন", "EVENING": "বিকেল", "NIGHT": "রাত"}
+
+var route: Route
+var world: World
+var ui: UI
+var env := Environment.new()
+var sun := DirectionalLight3D.new()
+var camera := Camera3D.new()
+var sky_mat := ShaderMaterial.new()
+var cabin := OmniLight3D.new()
+
+var car := {}
+var car_node: Node3D
+var spec: Array
+var wheels_at: Array = []
+var lamps: Array = []
+
+var s := 60.0
+var x := 2.2
+var speed := 0.0
+var yaw := 0.0
+var steer := 0.0
+var nitro := 1.0
+var shake := 0.0
+var driving := false
+var next_city := ""
+var previous_city := ""
+var traffic: Array = []
+var menu_angle := 0.0
+var garage_index := 0
+var update_url := ""
+var update_version := ""
+var _second := 0.0
+var _crash_wait := 0.0
+var _level := 1
+var _rng := RandomNumberGenerator.new()
+var _sounds := {}
+var _music := AudioStreamPlayer.new()
+var _engine := AudioStreamPlayer.new()
+var _http := HTTPRequest.new()
+
+func _ready() -> void:
+	_rng.randomize()
+	get_tree().set_auto_accept_quit(true)
+	get_tree().set_quit_on_go_back(false)
+	_setup_sky()
+	var city: String = Save.get_v("city")
+	if not Data.CITIES.has(city):
+		city = "dhaka"
+	next_city = _choose_next(city)
+	route = Route.new(city, next_city)
+	world = World.new()
+	add_child(world)
+	world.setup(route)
+	world.update(s, 0.0, 12)
+	add_child(camera)
+	camera.current = true
+	camera.far = 900.0
+	ui = UI.new()
+	add_child(ui)
+	ui.action.connect(_on_action)
+	_level = Save.level()
+	_setup_audio()
+	_load_car(Save.get_v("car"))
+	_apply_settings()
+	_show_menu()
+	add_child(_http)
+	_http.request_completed.connect(_on_release)
+	_http.request(LATEST, ["User-Agent: Carz", "Accept: application/vnd.github+json"])
+
+func _setup_sky() -> void:
+	sky_mat.shader = load("res://scripts/sky.gdshader")
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky = sky
+	env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 90.0
+	env.fog_depth_end = 540.0
+	env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	add_child(sun)
+	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.shadow_bias = 0.04
+
+func _apply_time() -> void:
+	var time: String = Save.get_v("time")
+	var night := time == "NIGHT"
+	match time:
+		"EVENING":
+			sun.rotation_degrees = Vector3(-14, 55, 0)
+			sun.light_color = Color(1.0, 0.62, 0.36)
+			sun.light_energy = 1.25
+			env.ambient_light_energy = 0.8
+			env.fog_light_color = Color("d99a6c")
+			_sky("41578f", "f0a060", "ffc9a0", 0.55)
+		"NIGHT":
+			sun.rotation_degrees = Vector3(-50, 30, 0)
+			sun.light_color = Color(0.55, 0.65, 1.0)
+			sun.light_energy = 0.22
+			env.ambient_light_energy = 1.6
+			env.fog_light_color = Color("20233a")
+			_sky("050918", "2a2c48", "363a55", 0.3)
+		_:
+			sun.rotation_degrees = Vector3(-46, 48, 0)
+			sun.light_color = Color(1.0, 0.94, 0.85)
+			sun.light_energy = 1.35
+			env.ambient_light_energy = 0.9
+			env.fog_light_color = Color("b4c8de")
+			_sky("2f6fc4", "b7d0ea", "ffffff", 0.5)
+	var glow: StandardMaterial3D = world.mats["glow"]
+	glow.emission_energy_multiplier = 3.0 if night else 0.5
+	for m in ["facade_a", "facade_b", "facade_c", "glass"]:
+		var mat: StandardMaterial3D = world.mats[m]
+		mat.emission_enabled = night
+		mat.emission = Color(1.0, 0.75, 0.45)
+		mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		mat.emission_texture = mat.albedo_texture
+		mat.emission_energy_multiplier = 0.55
+	for l: SpotLight3D in lamps:
+		l.visible = night
+
+func _sky(top: String, horizon: String, cloud: String, cover: float) -> void:
+	sky_mat.set_shader_parameter("top", Color(top))
+	sky_mat.set_shader_parameter("horizon", Color(horizon))
+	sky_mat.set_shader_parameter("cloud", Color(cloud))
+	sky_mat.set_shader_parameter("cover", cover)
+
+func _apply_settings() -> void:
+	var saver: bool = Save.get_v("batterySaver")
+	Engine.max_fps = 30 if saver else 60
+	sun.shadow_enabled = not saver
+	get_viewport().scaling_3d_scale = 0.7 if saver else 1.0
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if saver else Viewport.MSAA_2X
+	_apply_time()
+	var track: int = clampi(Save.get_v("track"), 0, 3)
+	var stream: AudioStreamOggVorbis = load("res://assets/audio/music%d.ogg" % track)
+	stream.loop = true
+	if _music.stream != stream:
+		_music.stream = stream
+		_music.stop()
+	if Save.get_v("music") and not _music.playing:
+		_music.play()
+	elif not Save.get_v("music"):
+		_music.stop()
+
+func _setup_audio() -> void:
+	add_child(_music)
+	_music.volume_db = -9.0
+	var engine: AudioStreamOggVorbis = load("res://assets/audio/engine.ogg")
+	engine.loop = true
+	_engine.stream = engine
+	add_child(_engine)
+	for n in ["crash", "fanfare", "horn"]:
+		var p := AudioStreamPlayer.new()
+		p.stream = load("res://assets/audio/%s.ogg" % n)
+		add_child(p)
+		_sounds[n] = p
+
+func _sound(n: String) -> void:
+	if Save.get_v("effects"):
+		_sounds[n].play()
+
+func _load_car(id: String) -> void:
+	if car_node != null:
+		car_node.queue_free()
+	spec = Data.car(id)
+	car_node = Node3D.new()
+	add_child(car_node)
+	car = Vehicles.sports_car(Color(spec[7]), Color(spec[8]))
+	car_node.add_child(car.node)
+	wheels_at = []
+	for n in car.node.find_children("InteriorSteeringWheel*", "Node3D", true, false):
+		wheels_at.append([n, n.basis])
+	lamps = []
+	for side in [-0.6, 0.6]:
+		var l := SpotLight3D.new()
+		l.position = Vector3(side, 0.7, 2.25)
+		l.rotation_degrees = Vector3(-5, 180, 0)
+		l.spot_range = 55.0
+		l.spot_angle = 28.0
+		l.light_energy = 7.0
+		l.light_color = Color(1.0, 0.95, 0.85)
+		l.visible = Save.get_v("time") == "NIGHT"
+		car_node.add_child(l)
+		lamps.append(l)
+	cabin = OmniLight3D.new()
+	cabin.position = Vector3(0, 1.0, 0.45)
+	cabin.omni_range = 1.6
+	cabin.light_energy = 0.7
+	cabin.visible = false
+	car_node.add_child(cabin)
+	_place_car()
+
+func _choose_next(city: String) -> String:
+	var options := Data.neighbours(city)
+	var fresh := options.filter(func(o): return o[0] != previous_city)
+	var unseen := fresh.filter(func(o): return not Save.get_v("visited").has(o[0]))
+	var from: Array = unseen if not unseen.is_empty() else (fresh if not fresh.is_empty() else options)
+	return from[_rng.randi() % from.size()][0]
+
+# ---------------------------------------------------------------- menus
+
+func _show_menu() -> void:
+	driving = false
+	ui.hud.visible = false
+	_engine.stop()
+	var rows := [["▶  চালাও", "drive"], ["গ্যারেজ", "garage"], ["সেটিংস", "settings"]]
+	if update_url != "":
+		rows.append(["নতুন আপডেট " + update_version + " নামাও", "update"])
+	rows.append(["বের হও", "quit"])
+	ui.card("CARZ", rows, true, "লেভেল %d  •  কয়েন %d  •  %d/%d শহর\n%s → %s" % [
+		Save.level(), Save.get_v("coins"), Save.get_v("visited").size(), Data.CITIES.size(),
+		Data.CITIES[route.leg_at(s).from][0], Data.CITIES[next_city][0]])
+
+func _show_settings() -> void:
+	var on := func(k): return "চালু" if Save.get_v(k) else "বন্ধ"
+	ui.card("সেটিংস", [
+		["সময়:  " + TIMES.get(Save.get_v("time"), "দিন"), "time"],
+		["কন্ট্রোল:  " + CONTROLS.get(Save.get_v("controls"), "বাটন"), "controls"],
+		["নিজে থেকে গ্যাস:  " + on.call("autoThrottle"), "autoThrottle"],
+		["মিউজিক:  " + on.call("music"), "music"],
+		["গান:  " + TRACKS[clampi(Save.get_v("track"), 0, 3)], "track"],
+		["ইফেক্ট:  " + on.call("effects"), "effects"],
+		["ব্যাটারি সেভার:  " + on.call("batterySaver"), "batterySaver"],
+		["আপডেট চেক করো", "check"],
+		["কৃতজ্ঞতা ও লাইসেন্স", "credits"],
+		["ফিরে যাও", "menu"],
+	], true, "ভার্সন " + str(ProjectSettings.get_setting("application/config/version", "")))
+
+func _show_garage() -> void:
+	var c: Array = Data.CARS[garage_index]
+	_load_car(c[0])
+	var owned: bool = Save.get_v("owned").has(c[0])
+	var label := "বেছে নাও"
+	var ok := true
+	if Save.get_v("car") == c[0]:
+		label = "চালু আছে"
+		ok = false
+	elif not owned:
+		if Save.level() < c[10]:
+			label = "লেভেল %d এ খুলবে" % c[10]
+			ok = false
+		else:
+			label = "কিনো — %d কয়েন" % c[9]
+			ok = Save.get_v("coins") >= c[9]
+	ui.card(c[1], [[label, "buy", ok], ["পরের গাড়ি  ▶", "car_next"], ["◀  আগের গাড়ি", "car_prev"], ["ফিরে যাও", "garage_back"]], true,
+		"স্পিড %d km/h  •  পিকআপ %d\nগ্রিপ %.1f  •  কয়েন %d" % [int(c[2] * 2.7), c[3], c[5], Save.get_v("coins")])
+
+func _show_pause() -> void:
+	ui.hud.visible = false
+	driving = false
+	_engine.stop()
+	var rows := [["▶  চালিয়ে যাও", "resume"]]
+	for n in Data.neighbours(route.leg_at(s).from):
+		rows.append([("✓ " if n[0] == next_city else "") + "গন্তব্য: %s  (%s কিমি)" % [Data.CITIES[n[0]][0], Data.bn_number(n[1])], "go:" + n[0]])
+	rows.append(["মূল মেনু", "menu"])
+	ui.card("বিরতি", rows, false, "পরের গন্তব্য বেছে নাও")
+
+func _on_action(name: String) -> void:
+	if name.begins_with("go:"):
+		# The road is the same for a while; only what lies ahead changes.
+		next_city = name.substr(3)
+		var leg := route.leg_at(s)
+		if s - leg.start < Route.CITY:
+			route.replace_leg(next_city)
+		else:
+			ui.toast("হাইওয়েতে আছো — %s পৌঁছে তারপর বদলাতে পারবে" % Data.CITIES[leg.to][0])
+			next_city = leg.to
+		_show_pause()
+		return
+	match name:
+		"drive", "resume":
+			ui.close()
+			ui.hud.visible = true
+			driving = true
+			if Save.get_v("effects"):
+				_engine.play()
+		"pause": _show_pause()
+		"menu": _show_menu()
+		"quit":
+			Save.flush()
+			get_tree().quit()
+		"settings": _show_settings()
+		"garage":
+			garage_index = 0
+			for i in Data.CARS.size():
+				if Data.CARS[i][0] == Save.get_v("car"):
+					garage_index = i
+			_show_garage()
+		"car_next", "car_prev":
+			garage_index = posmod(garage_index + (1 if name == "car_next" else -1), Data.CARS.size())
+			_show_garage()
+		"buy":
+			var c: Array = Data.CARS[garage_index]
+			var owned: Array = Save.get_v("owned").duplicate()
+			if not owned.has(c[0]):
+				Save.set_v("coins", Save.get_v("coins") - c[9])
+				owned.append(c[0])
+				Save.set_v("owned", owned)
+			Save.set_v("car", c[0])
+			Save.flush()
+			_show_garage()
+		"garage_back":
+			_load_car(Save.get_v("car"))
+			_show_menu()
+		"camera":
+			Save.set_v("camera", (Save.get_v("camera") + 1) % CAMERAS.size())
+			ui.toast(CAMERAS[Save.get_v("camera")], 1.2)
+		"horn": _sound("horn")
+		"credits":
+			ui.card("কৃতজ্ঞতা", [["ফিরে যাও", "settings"]], false,
+				"Car model: \"Car Concept\" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0 (colours, plate and badges changed)\nPeople: Microsoft Rocketbox avatars, MIT License\nFont: Hind Siliguri, SIL OFL 1.1\nEngine: Godot Engine, MIT License")
+		"update": OS.shell_open(update_url)
+		"check":
+			ui.toast("খুঁজছি…", 2.0)
+			_http.cancel_request()
+			_http.request(LATEST, ["User-Agent: Carz"])
+		"time", "controls", "autoThrottle", "music", "track", "effects", "batterySaver":
+			match name:
+				"time": Save.set_v(name, _cycle(TIMES.keys(), Save.get_v(name)))
+				"controls": Save.set_v(name, _cycle(CONTROLS.keys(), Save.get_v(name)))
+				"track": Save.set_v(name, (Save.get_v(name) + 1) % TRACKS.size())
+				_: Save.set_v(name, not Save.get_v(name))
+			_apply_settings()
+			Save.flush()
+			_show_settings()
+
+func _cycle(list: Array, value):
+	return list[(list.find(value) + 1) % list.size()]
+
+func _on_release(_result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var data = JSON.parse_string(body.get_string_from_utf8()) if code == 200 else null
+	if not data is Dictionary:
+		return
+	var tag := str(data.get("tag_name", ""))
+	var mine := str(ProjectSettings.get_setting("application/config/version", "0"))
+	if not _newer(tag, mine):
+		if ui.toast_label.text == "খুঁজছি…":
+			ui.toast("তোমার গেম আপ টু ডেট")
+		return
+	for a in data.get("assets", []):
+		var url := str(a.get("browser_download_url", ""))
+		if url.ends_with(".apk") and url.contains("arm64-v8a") and url.begins_with("https://github.com/"):
+			update_url = url
+			update_version = tag
+			ui.toast("নতুন আপডেট " + tag + " এসেছে — মেনু থেকে নামাও", 5.0)
+			if not driving:
+				_show_menu()
+
+func _newer(a: String, b: String) -> bool:
+	var pa := a.split(".")
+	var pb := b.split(".")
+	for i in maxi(pa.size(), pb.size()):
+		var va := int(pa[i]) if i < pa.size() else 0
+		var vb := int(pb[i]) if i < pb.size() else 0
+		if va != vb:
+			return va > vb
+	return false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if driving:
+			_show_pause()
+		else:
+			_show_menu()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and driving:
+		_show_pause()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_show_pause() if driving else _show_menu()
+	elif event is InputEventKey and event.pressed and not event.echo and driving:
+		if event.keycode == KEY_C:
+			_on_action("camera")
+		elif event.keycode == KEY_H:
+			_on_action("horn")
+	elif event is InputEventJoypadButton and event.pressed and driving:
+		if event.button_index == JOY_BUTTON_Y:
+			_on_action("camera")
+		elif event.button_index == JOY_BUTTON_START:
+			_show_pause()
+
+# ---------------------------------------------------------------- driving
+
+func _read_controls() -> Dictionary:
+	var mode: String = Save.get_v("controls")
+	var turn := 0.0
+	var gas := ui.pressed("gas") or Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W)
+	var brake := ui.pressed("brake") or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S)
+	var boost := ui.pressed("nitro") or Input.is_key_pressed(KEY_SHIFT) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+	if ui.pressed("left") or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A):
+		turn += 1.0
+	if ui.pressed("right") or Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
+		turn -= 1.0
+	if mode == "GYRO":
+		var g := Input.get_accelerometer()
+		if g != Vector3.ZERO:
+			turn = clampf(-g.x / 3.5 * float(Save.get_v("tilt")), -1.0, 1.0)
+	elif mode == "MOUSE" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		var w := get_viewport().get_visible_rect().size.x
+		turn = clampf((w * 0.5 - get_viewport().get_mouse_position().x) / (w * 0.25), -1.0, 1.0)
+	var axis := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	if absf(axis) > 0.15:
+		turn = -axis
+	gas = gas or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.2
+	brake = brake or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.2
+	ui.pads.left.visible = mode == "BUTTONS"
+	ui.pads.right.visible = mode == "BUTTONS"
+	return {"turn": turn, "gas": gas or bool(Save.get_v("autoThrottle")), "brake": brake, "boost": boost}
+
+func _drive(delta: float) -> void:
+	var c := _read_controls()
+	var boosting: bool = c.boost and nitro > 0.02 and not c.brake
+	var top: float = spec[2] * 0.74 * (spec[6] if boosting else 1.0)
+	var off_road := absf(x) > 8.2
+	if off_road:
+		top = minf(top, 30.0 + spec[5])
+	if route.city_at(s) != "" and not boosting:
+		top = minf(top, 38.0)
+	if c.brake:
+		speed = move_toward(speed, 0.0, spec[4] * 0.8 * delta)
+	elif c.gas or boosting:
+		var pull: float = spec[3] * 0.55 * (2.0 if boosting else 1.0) * (1.0 - 0.6 * clampf(speed / top, 0.0, 1.0))
+		speed = move_toward(speed, top, (pull if speed < top else 22.0) * delta)
+	else:
+		speed = move_toward(speed, 0.0, 5.0 * delta)
+	nitro = clampf(nitro + (-0.28 if boosting else 0.05) * delta, 0.0, 1.0)
+	steer = move_toward(steer, c.turn, 4.5 * delta)
+	var reach: float = lerpf(0.34, 0.15, clampf(speed / 60.0, 0.0, 1.0)) * (spec[5] / 12.0)
+	yaw = lerpf(yaw, steer * reach, 1.0 - exp(-7.0 * delta))
+	s += speed * cos(yaw) * delta
+	x += speed * sin(yaw) * delta * minf(1.0, speed / 4.0 + 0.2)
+	var limit := 11.3 if route.city_at(s) != "" else 30.0
+	if absf(x) > limit:
+		x = clampf(x, -limit, limit)
+		speed = move_toward(speed, 8.0, 30.0 * delta)
+	_crash_wait -= delta
+	for o in world.solids_near(s):
+		if s + 2.1 > o[0] and s - 2.1 < o[1] and x + 0.95 > o[2] and x - 0.95 < o[3]:
+			var centre: float = (o[2] + o[3]) * 0.5
+			var wide: float = o[3] - o[2]
+			if wide > 2.0:
+				# a long edge: slide along it
+				x = o[2] - 0.96 if x < centre else o[3] + 0.96
+				speed = move_toward(speed, 10.0, 25.0 * delta)
+			else:
+				var edge: float = o[2] - 0.98 if x < centre else o[3] + 0.98
+				x = edge
+				if absf(o[3] - o[2]) < 1.0 and o[1] - o[0] > 20.0:
+					speed = move_toward(speed, 12.0, 25.0 * delta)
+				else:
+					_bump(0.55)
+			break
+	_trip()
+	_second += delta
+	if speed > 3.0:
+		Save.set_v("driving", float(Save.get_v("driving")) + delta)
+		if _second >= 60.0:
+			_second -= 60.0
+			Save.set_v("coins", Save.get_v("coins") + 1)
+			ui.toast("+১ কয়েন", 2.0)
+			Save.flush()
+	else:
+		_second = minf(_second, 59.0)
+	var level := Save.level()
+	if level > _level:
+		_level = level
+		Save.set_v("unlocked", level)
+		Save.flush()
+		_sound("fanfare")
+		ui.toast("লেভেল %d আনলক!" % level, 3.5)
+	_engine.pitch_scale = 0.7 + fposmod(speed, 16.0) / 16.0 * 0.7 + speed / 55.0
+	_engine.volume_db = -13.0 + (4.0 if boosting else 0.0)
+
+func _bump(keep: float) -> void:
+	if _crash_wait <= 0.0:
+		speed *= keep
+		shake = 0.3
+		_crash_wait = 0.6
+		_sound("crash")
+
+func _trip() -> void:
+	var leg := route.leg_at(s)
+	if s < leg.end - 2.0 or route.legs.back() != leg:
+		return
+	previous_city = leg.from
+	var here: String = leg.to
+	Save.set_v("city", here)
+	Save.set_v("arrivals", Save.get_v("arrivals") + 1)
+	var visited: Array = Save.get_v("visited").duplicate()
+	if not visited.has(here):
+		visited.append(here)
+		Save.set_v("visited", visited)
+	Save.flush()
+	next_city = _choose_next(here)
+	route.add_leg(here, next_city)
+	_sound("fanfare")
+	ui.toast("স্বাগতম %s!\nপরের গন্তব্য %s" % [Data.CITIES[here][0], Data.CITIES[next_city][0]], 5.0)
+
+func _traffic(delta: float) -> void:
+	var city := route.city_at(s) != ""
+	for i in range(traffic.size() - 1, -1, -1):
+		var t: Dictionary = traffic[i]
+		if t.s < s - 60.0 or t.s > s + 520.0:
+			t.node.queue_free()
+			traffic.remove_at(i)
+	var want := (16 if city else 11) - (5 if Save.get_v("batterySaver") else 0)
+	var tries := 0
+	while traffic.size() < want and tries < 8:
+		tries += 1
+		var dir := 1.0 if _rng.randf() < 0.5 else -1.0
+		var lane: float = [2.1, 5.8][_rng.randi() % 2] * dir
+		var at := s + _rng.randf_range(70.0, 500.0) if driving or traffic.size() > 6 else s + _rng.randf_range(14.0, 160.0)
+		var free := true
+		for o in traffic:
+			if absf(o.s - at) < 18.0 and absf(o.x - lane) < 2.0:
+				free = false
+		if not free:
+			continue
+		var kinds: Array = Vehicles.KINDS if city else ["sedan", "sedan", "bus", "bus", "truck", "truck", "cng", "bike"]
+		var kind: String = kinds[_rng.randi() % kinds.size()]
+		if kind == "rickshaw":
+			lane = 6.6 * dir
+		var v: Dictionary = Vehicles.traffic(kind, _rng.randi())
+		add_child(v.node)
+		var pace: float = {"sedan": 19.0, "bus": 17.0, "truck": 13.0, "cng": 10.0, "bike": 16.0, "rickshaw": 3.0}[kind]
+		traffic.append({"node": v.node, "s": at, "x": lane, "v": pace * (0.6 if city else 1.0) * _rng.randf_range(0.85, 1.15), "dir": dir, "len": v.length, "wide": v.width, "now": 0.0})
+	for t in traffic:
+		var goal: float = t.v
+		for o in traffic:
+			if o != t and o.dir == t.dir and absf(o.x - t.x) < 1.6:
+				var gap: float = (o.s - t.s) * t.dir
+				if gap > 0.0 and gap < t.len + 7.0:
+					goal = minf(goal, o.now)
+		var mine: float = (s - t.s) * t.dir
+		if t.dir > 0.0 and absf(x - t.x) < 1.8 and mine > 0.0 and mine < t.len + 6.0:
+			goal = minf(goal, speed)
+		t.now = move_toward(t.now, goal, 9.0 * delta) if driving else 0.0
+		t.s += t.now * t.dir * delta
+		t.node.transform = route.frame(t.s, t.x)
+		if t.dir < 0.0:
+			t.node.rotate_y(PI)
+		if driving and absf(t.s - s) < (t.len + 4.3) * 0.5 and absf(t.x - x) < (t.wide + 1.95) * 0.5:
+			x = clampf(t.x + (1.0 if x > t.x else -1.0) * (t.wide + 2.0) * 0.5, -11.0, 11.0)
+			_bump(0.4)
+
+func _place_car() -> void:
+	car_node.transform = route.frame(s, x)
+	car_node.rotate_y(yaw)
+
+func _animate(delta: float) -> void:
+	_place_car()
+	var roll := speed * delta / 0.39
+	for w: Node3D in car.wheels:
+		w.rotate_x(fposmod(roll, TAU) if roll < 0.9 else 0.9)
+	for w: Node3D in car.front:
+		w.rotation.y = steer * 0.35
+	for pair in wheels_at:
+		pair[0].basis = Basis(Vector3(0, -0.25, 1).normalized(), -steer * 1.3) * pair[1]
+	car.tail.emission_energy_multiplier = 3.0 if driving and (ui.pressed("brake") or Input.is_key_pressed(KEY_DOWN)) else 0.4
+
+func _camera(delta: float) -> void:
+	shake = maxf(0.0, shake - delta)
+	var jolt := Vector3(randf() - 0.5, randf() - 0.5, 0) * shake * 0.3
+	var mode: int = Save.get_v("camera") if driving else -1
+	var t := car_node.transform
+	camera.near = 0.3
+	cabin.visible = mode == 1
+	for part: Node3D in car.roof:
+		part.visible = mode != 1
+	if mode < 0:
+		menu_angle += delta * 0.18
+		var eye := t * Vector3(sin(menu_angle + 0.7) * 6.0, 1.7, cos(menu_angle + 0.7) * 6.0)
+		# The menu card sits on the left, so the car is framed right of centre.
+		camera.fov = 48.0
+		camera.look_at_from_position(eye, t.origin + Vector3(0, 0.6, 0))
+		camera.h_offset = -1.3
+		return
+	camera.h_offset = 0.0
+	var fast := clampf(speed / 65.0, 0.0, 1.0)
+	match mode:
+		1:
+			camera.near = 0.05
+			camera.fov = 70.0
+			camera.look_at_from_position(t * (Vector3(0, 1.1, 0.12) + jolt * 0.2), t * Vector3(0, 0.55, 4.0))
+		2:
+			camera.fov = 72.0 + fast * 8.0
+			camera.look_at_from_position(t * (Vector3(0, 1.25, 1.2) + jolt), t * Vector3(0, 0.8, 12.0))
+		_:
+			var back := 6.0 if mode == 0 else 10.5
+			var high := 2.1 if mode == 0 else 3.8
+			var frame := route.frame(s - back, x * 0.96)
+			camera.fov = 62.0 + fast * 13.0
+			camera.look_at_from_position(frame.origin + Vector3(0, high, 0) + jolt, route.at(s + 7.0, x * 0.92, 0.7))
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	if driving:
+		_drive(delta)
+	else:
+		speed = 0.0
+		steer = 0.0
+		yaw = 0.0
+	world.update(s, delta, 1)
+	_traffic(delta)
+	_animate(delta)
+	var here := route.at(s)
+	if Vector2(here.x, here.z).length() > 1500.0 and not world.building:
+		world.rebase(Vector2(here.x, here.z))
+		_place_car()
+	_camera(delta)
+	if ui.hud.visible:
+		var leg := route.leg_at(s)
+		ui.speed_label.text = "%d km/h" % int(speed * 3.6)
+		ui.nitro_bar.value = nitro
+		var part: float = clampf((s - leg.start) / (leg.end - leg.start), 0.0, 1.0)
+		var km := int(ceil((1.0 - part) * Data.road_km(leg.from, leg.to)))
+		ui.trip_label.text = "%s → %s   %s কিমি" % [Data.CITIES[leg.from][0], Data.CITIES[leg.to][0], Data.bn_number(km)]
+		ui.trip_bar.value = part
+		ui.info_label.text = "লেভেল %d\nকয়েন %d" % [Save.level(), Save.get_v("coins")]
