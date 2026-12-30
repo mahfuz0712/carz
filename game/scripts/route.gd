@@ -9,12 +9,46 @@ var headings := PackedFloat32Array([0.0])
 var legs: Array = []  # {from, to, start, end, seed}
 var origin := Vector2.ZERO
 var _noise := FastNoiseLite.new()
+var real: Dictionary = {}  # a RealMap route, or empty for the endless road
+var _fixed := PackedFloat32Array()
 
 func _init(city: String, to: String) -> void:
 	_noise.seed = 11
 	_noise.frequency = 1.0 / 700.0
 	_noise.fractal_octaves = 2
 	add_leg(city, to)
+
+static func on_map(def: Dictionary) -> Route:
+	var r := Route.new("dhaka", "dhaka")
+	r.real = def
+	r._fixed = RealMap.headings(def, STEP)
+	r.points = PackedVector2Array([Vector2.ZERO])
+	r.headings = PackedFloat32Array([r._fixed[0]])
+	r.legs = [{"from": "dhaka", "to": "dhaka", "start": 0.0, "end": def.length, "seed": hash(def.en) & 0xffff}]
+	return r
+
+## The kind of road at s on a real route.
+func kind_at(s: float) -> String:
+	var kind: String = real.parts[0][1]
+	for part in real.parts:
+		if s >= part[0]:
+			kind = part[1]
+	return kind
+
+## How far the ground lies below the road at s (ramps climb between the streets and the deck).
+func depth_at(s: float) -> float:
+	var parts: Array = real.parts
+	for i in parts.size():
+		var from: float = parts[i][0]
+		var to: float = parts[i + 1][0] if i + 1 < parts.size() else real.length + 2000.0
+		if s >= from and s < to:
+			if parts[i][1] == "elevated":
+				return 12.0
+			if parts[i][1] == "ramp":
+				var k := (s - from) / (to - from)
+				var up: bool = i + 1 < parts.size() and parts[i + 1][1] == "elevated"
+				return 12.0 * (k if up else 1.0 - k)
+	return 0.0
 
 func add_leg(from: String, to: String) -> void:
 	var start: float = 0.0 if legs.is_empty() else legs.back().end
@@ -33,9 +67,12 @@ func _extend(s: float) -> void:
 	while (points.size() - 2) * STEP < s:
 		var i := points.size() - 1
 		var at := i * STEP
-		var bend := _noise.get_noise_1d(at)
-		bend = signf(bend) * maxf(absf(bend) - 0.12, 0.0) * 0.0065
-		var h := headings[i] + bend * STEP
+		var h := headings[i]
+		if not real.is_empty():
+			h = _fixed[mini(i + 1, _fixed.size() - 1)]
+		else:
+			var bend := _noise.get_noise_1d(at)
+			h += signf(bend) * maxf(absf(bend) - 0.12, 0.0) * 0.0065 * STEP
 		headings.append(h)
 		points.append(points[i] + Vector2(sin(h), cos(h)) * STEP)
 
@@ -67,6 +104,8 @@ func leg_at(s: float) -> Dictionary:
 
 ## The city whose streets are at s, or "" on the open highway.
 func city_at(s: float) -> String:
+	if not real.is_empty():
+		return "dhaka" if kind_at(s) == "city" else ""
 	var leg := leg_at(s)
 	if s - leg.start < CITY:
 		return leg.from

@@ -55,6 +55,7 @@ static func build() -> Dictionary:
 		"gloss": _m("", "", 0.22, 0.45),
 		"metal": _m("", "", 0.35, 0.85),
 		"water": _m("", "water_n.png", 0.06, 0.55),
+		"river": _m("", "water_n.png", 0.35, 0.05),
 		"leaves": _leaf("leaves.png"),
 		"mango": _leaf("leaves_mango.png"),
 		"flower": _leaf("leaves_flower.png"),
@@ -66,4 +67,5 @@ static func build() -> Dictionary:
 	glow.emission = Color(1.0, 0.86, 0.6)
 	glow.emission_energy_multiplier = 0.9
 	out["glow"] = glow
+	out["signs"] = Signs.material
 	return out

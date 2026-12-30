@@ -70,9 +70,24 @@ func beam(mat: String, p: Vector3, q: Vector3, thick: float, col := Color.WHITE)
 		var b: Vector3 = pair[1]
 		quad(mat, p + a - b, p + a + b, q + a + b, q + a - b, col)
 
-func mesh(materials: Dictionary) -> ArrayMesh:
+## Flat ground never casts a visible shadow, so it is kept out of the shadow pass.
+const GROUND := ["asphalt", "paver", "grass", "soil", "paddy", "water", "river"]
+
+## Adds the collected triangles under `parent`: ground and standing things apart.
+func into(parent: Node3D, materials: Dictionary) -> void:
+	for ground in [true, false]:
+		var keys := surfaces.keys().filter(func(k): return GROUND.has(k) == ground)
+		if keys.is_empty():
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh(materials, keys)
+		if ground:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mi)
+
+func mesh(materials: Dictionary, keys := []) -> ArrayMesh:
 	var m := ArrayMesh.new()
-	for key in surfaces:
+	for key in (surfaces.keys() if keys.is_empty() else keys):
 		var s: Array = surfaces[key]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)

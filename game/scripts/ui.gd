@@ -18,6 +18,10 @@ var info_label: Label
 var toast_label: Label
 var nitro_bar: ProgressBar
 var _toast_until := 0.0
+var fps_label: Label
+var big_label: Label
+var place_label: Label
+var field: LineEdit
 
 func _ready() -> void:
 	var theme := Theme.new()
@@ -108,6 +112,10 @@ func _build_hud() -> void:
 	hud.add_child(trip_bar)
 	info_label = _label(hud, 25, Control.PRESET_TOP_LEFT, Vector2(28, 16), Vector2(320, 80), HORIZONTAL_ALIGNMENT_LEFT)
 	toast_label = _label(root, 40, Control.PRESET_CENTER_TOP, Vector2(-500, 100), Vector2(1000, 120))
+	_pad("song", "♫", Control.PRESET_TOP_RIGHT, Vector2(-370, 20), Vector2(85, 62), false)
+	fps_label = _label(hud, 20, Control.PRESET_TOP_LEFT, Vector2(28, 96), Vector2(200, 30), HORIZONTAL_ALIGNMENT_LEFT)
+	place_label = _label(hud, 34, Control.PRESET_TOP_RIGHT, Vector2(-380, 96), Vector2(350, 90), HORIZONTAL_ALIGNMENT_RIGHT)
+	big_label = _label(hud, 130, Control.PRESET_CENTER, Vector2(-400, -170), Vector2(800, 200))
 
 ## Puts the HUD buttons in the chosen language.
 func relabel() -> void:
@@ -138,7 +146,7 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			touches[event.index] = event.position
 			if hud.visible and panel == null:
-				for n in ["camera", "pause", "horn"]:
+				for n in ["camera", "pause", "horn", "song"]:
 					if pads[n].get_global_rect().has_point(event.position):
 						action.emit(n)
 		else:
@@ -151,9 +159,10 @@ func close() -> void:
 		panel.queue_free()
 		panel = null
 
-## A card with a title and rows of [text, action, enabled].
-func card(title: String, rows: Array, side := false, note := "") -> void:
+## A card with a title, rows of [text, action, enabled] and optionally a text field.
+func card(title: String, rows: Array, side := false, note := "", hint := "") -> void:
 	close()
+	field = null
 	var holder := Control.new()
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -181,6 +190,13 @@ func card(title: String, rows: Array, side := false, note := "") -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(l)
+	if hint != "":
+		field = LineEdit.new()
+		field.placeholder_text = hint
+		field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+		field.custom_minimum_size = Vector2(0, 56)
+		column.add_child(field)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -193,7 +209,7 @@ func card(title: String, rows: Array, side := false, note := "") -> void:
 		var b := Button.new()
 		b.text = row[0]
 		b.disabled = row.size() > 2 and not row[2]
-		b.custom_minimum_size = Vector2(0, 60)
+		b.custom_minimum_size = Vector2(0, 52)
 		var what: String = row[1]
 		b.pressed.connect(func(): action.emit(what))
 		list.add_child(b)

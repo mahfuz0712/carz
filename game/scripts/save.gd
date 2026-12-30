@@ -5,7 +5,7 @@ const PATH := "user://carz.cfg"
 const DEFAULTS := {
 	"coins": 0, "driving": 0.0, "owned": ["vector"], "unlocked": 1, "car": "vector", "arrivals": 0, "visited": ["dhaka"],
 	"city": "dhaka", "language": "bn", "time": "DAY", "music": true, "effects": true, "autoThrottle": true, "controls": "BUTTONS", "tilt": 1.0,
-	"track": 0, "batterySaver": false, "camera": 0,
+	"track": 0, "batterySaver": false, "camera": 0, "quality": "high", "fps": 60, "showFps": false, "career": 0, "paints": {},
 }
 var values := {}
 var _dirty := false

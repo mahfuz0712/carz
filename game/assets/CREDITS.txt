@@ -38,3 +38,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Game by Mohammad Mahfuz Rahman.
+
+Real routes (order of places and lengths), from public sources:
+- Dhaka Elevated Expressway: https://en.wikipedia.org/wiki/Dhaka_Elevated_Expressway
+- Padma Bridge (6.15 km): https://en.wikipedia.org/wiki/Padma_Bridge ; toll: Dhaka Tribune
+- Dhaka-Mawa-Bhanga Expressway (55 km): https://unb.com.bd (opening report)
+- Brac University, Northern University Bangladesh, Green University: Wikipedia
+- Le Meridien Dhaka, Airport Road, Nikunja 2: https://www.marriott.com/hotels/travel/dacmd/
+- Purbachal 300 feet expressway (Kuril to Kanchan, 12.5 km): UNB
+Bends are drawn from approximate coordinates of the places, not from surveyed map data.
+The buildings are original designs; the game is not affiliated with any institution or business shown.

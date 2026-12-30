@@ -90,7 +90,8 @@ static func building(parent: Node3D, mb: MB, t: Transform3D, w: float, floors: i
 	for i in count:
 		var x0 := -h + i * sw + 0.14
 		var x1 := x0 + sw - 0.28
-		var shop: Array = pick(rng, SHOPS)
+		var which := rng.randi() % SHOPS.size()
+		var shop: Array = SHOPS[which]
 		var theme := Color(shop[2])
 		var closed := rng.randf() < 0.24
 		if closed:
@@ -99,7 +100,7 @@ static func building(parent: Node3D, mb: MB, t: Transform3D, w: float, floors: i
 			_goods(mb, t, rng, shop[3], x0, x1)
 		mb.box("glow", t, Vector3((x0 + x1) * 0.5, 3.4, -1.4), Vector3(1.2, 0.05, 0.14), Color.WHITE)
 		if near and not closed and rng.randf() < 0.3:
-			var keeper := People.make(rng.randi(), false, 55.0)
+			var keeper := People.make(rng.randi(), false, 55.0 * Quality.now.people)
 			keeper.transform = t * Transform3D(Basis.IDENTITY, Vector3((x0 + x1) * 0.5 - 0.3, 0.16, -1.5))
 			parent.add_child(keeper)
 		mb.box("plaster", t, Vector3((x0 + x1) * 0.5, 0.08, 0.35), Vector3(sw - 0.3, 0.16, 0.6), Color("d8d4ca"))
@@ -108,8 +109,7 @@ static func building(parent: Node3D, mb: MB, t: Transform3D, w: float, floors: i
 		mb.quad("tin" if rng.randf() < 0.4 else "plain", t * Vector3(x0, 2.75, 1.1), t * Vector3(x1, 2.75, 1.1), t * Vector3(x1, 3.3, 0.05), t * Vector3(x0, 3.3, 0.05), awn)
 		var cx := (x0 + x1) * 0.5
 		mb.box("gloss", t, Vector3(cx, 3.95, 0.07), Vector3(sw - 0.12, 0.98, 0.1), theme, 2.0, true)
-		label(parent, t, Vector3(cx, 4.12, 0.14), shop[0], 0.44, Color("fff8e1"), 110.0, sw - 0.35)
-		label(parent, t, Vector3(cx, 3.68, 0.14), shop[1], 0.25, Color("ffe082"), 38.0, sw - 0.35)
+		panel(mb, "signs", t, x0 - 0.02, x1 + 0.02, 3.5, 4.4, 0.125, Color.WHITE, Signs.uv(which))
 	# upper floors
 	var mat: String = pick(rng, ["facade_a", "facade_b", "facade_c"])
 	var bays := maxi(1, int(round(w / 3.1)))
@@ -253,7 +253,7 @@ static func tea_stall(parent: Node3D, mb: MB, t: Transform3D, rng: RandomNumberG
 	for x in [-1.1, 1.1]:
 		mb.box("plain", t, Vector3(x, 0.22, 1.5), Vector3(0.1, 0.45, 0.35), Color("6b4a2b"))
 	mb.box("gloss", t, Vector3(0, 3.05, 0.5), Vector3(3.2, 0.6, 0.08), Color("8e1b14"), 2.0, true)
-	label(parent, t, Vector3(0, 3.05, 0.56), pick(rng, ["রহিম চাচার চা", "মামার টং", "বন্ধু টি স্টল"]), 0.42, Color("fff8e1"))
+	panel(mb, "signs", t, -1.55, 1.55, 2.78, 3.33, 0.55, Color.WHITE, Signs.uv(SHOPS.size() + rng.randi() % Signs.STALLS.size()))
 	for i in 2:
 		var p := People.make(rng.randi(), false, 80.0)
 		p.transform = t * Transform3D(Basis(Vector3.UP, rng.randf_range(-1.0, 1.0)), Vector3(-0.7 + i * 1.4, 0.0, -1.3 if i == 0 else 1.0))

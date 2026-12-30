@@ -3,13 +3,13 @@ extends Node3D
 ## Streams the road and everything beside it in 80 m pieces around the player.
 
 const CHUNK := 80.0
-const AHEAD := 7
 const BEHIND := 1
 
 var route: Route
 var mats: Dictionary
 var chunks := {}  # index -> {node, solids, walkers, train}
 var building := false  # a piece is being built over several frames
+var version := 0      # changes when the road is replaced
 
 func setup(r: Route) -> void:
 	route = r
@@ -20,17 +20,21 @@ func setup(r: Route) -> void:
 func update(s: float, delta: float, budget := 1) -> void:
 	var here := int(floor(s / CHUNK))
 	for i in chunks.keys():
-		if i < here - BEHIND or i > here + AHEAD:
+		if i < here - BEHIND or i > here + int(Quality.now.ahead):
 			chunks[i].node.queue_free()
 			chunks.erase(i)
-	for k in [0, 1, 2, -1, 3, 4, 5, 6, 7]:
-		if budget <= 0 or building:
+	for k in [0, 1, 2, -1, 3, 4, 5, 6, 7, 8, 9]:
+		if budget <= 0 or building or k > int(Quality.now.ahead):
 			break
 		var i: int = here + k
 		if not chunks.has(i):
 			_make(i, budget == 1 and not chunks.is_empty())
 			budget -= 1
 	for c in chunks.values():
+		for a in c.arms:
+			var open: bool = absf(a.s - s) < 26.0
+			a.open = move_toward(a.get("open", 0.0), 1.0 if open else 0.0, delta * 2.0)
+			a.node.basis = a.base * Basis(Vector3(0, 0, 1), a.open * 1.35 * a.lift)
 		for w in c.walkers:
 			w.s += w.dir * 1.25 * delta
 			if w.s > w.hi or w.s < w.lo:
@@ -50,9 +54,30 @@ func build_now(i: int) -> void:
 
 func _make(i: int, spread: bool) -> void:
 	building = true
+	var made := version
 	var data: Dictionary = await _build(i, spread)
+	if made != version:
+		data.node.queue_free()
+		return
 	chunks[i] = data
 	building = false
+
+## Throws every piece away and follows another road.
+func reset(r: Route) -> void:
+	version += 1
+	building = false
+	for c in chunks.values():
+		c.node.queue_free()
+	chunks.clear()
+	route = r
+
+## Toll plazas and police close to s: the first toll or police post within reach, or an empty array.
+func post_near(s: float, key: String, reach: float) -> Array:
+	for c in chunks.values():
+		for p in c[key]:
+			if absf(p[0] - s) < reach:
+				return p
+	return []
 
 func rebase(delta2: Vector2) -> void:
 	route.origin += delta2
@@ -94,7 +119,7 @@ func _side(x: float, s: float) -> Transform3D:
 
 func _build(i: int, spread := false) -> Dictionary:
 	var node := Node3D.new()
-	var data := {"node": node, "solids": [], "walkers": [], "train": null, "train_at": 0.0, "train_s": 0.0}
+	var data := {"node": node, "solids": [], "walkers": [], "train": null, "train_at": 0.0, "train_s": 0.0, "arms": [], "tolls": [], "police": []}
 	var s0 := i * CHUNK
 	var s1 := s0 + CHUNK
 	var mid := s0 + CHUNK * 0.5
@@ -103,6 +128,11 @@ func _build(i: int, spread := false) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(i, leg.seed))
 	var mb := MB.new()
+	if not route.real.is_empty():
+		await _real(data, mb, s0, s1, rng, i, spread, leg)
+		mb.into(node, mats)
+		add_child(node)
+		return data
 	if city != "":
 		await _city(data, mb, s0, s1, city, rng, i, spread)
 	else:
@@ -115,11 +145,60 @@ func _build(i: int, spread := false) -> Dictionary:
 	for end in [leg.start, leg.end]:
 		if end >= s0 and end < s1 and end > 0.0:
 			_arch(mb, node, end, Lang.city(leg.to if end == leg.end else leg.from))
-	var mi := MeshInstance3D.new()
-	mi.mesh = mb.mesh(mats)
-	node.add_child(mi)
+	mb.into(node, mats)
 	add_child(node)
 	return data
+
+func _real(data: Dictionary, mb: MB, s0: float, s1: float, rng: RandomNumberGenerator, i: int, spread: bool, leg: Dictionary) -> void:
+	var node: Node3D = data.node
+	var mid := maxf(s0 + CHUNK * 0.5, 0.0)
+	var kind := route.kind_at(mid)
+	match kind:
+		"city":
+			await _city(data, mb, s0, s1, "dhaka", rng, i, spread)
+		"ramp", "elevated":
+			RealWorld.elevated(self, data, mb, s0, s1, rng)
+		"bridge":
+			var from := 0.0
+			for part in route.real.parts:
+				if part[1] == "bridge":
+					from = part[0]
+			RealWorld.padma(self, data, mb, s0, s1, rng, from)
+		"airport":
+			RealWorld.airport(self, data, mb, s0, s1, rng)
+		_:
+			_highway(data, mb, s0, s1, "river" if route.real.en.contains("Padma") else "plain", rng, i, leg)
+	for p in route.real.places:
+		var at: float = p[0]
+		if at < s0 or at >= s1:
+			continue
+		var name: String = Lang.t(p[3], p[4])
+		match p[2]:
+			"sign":
+				Landmarks.gantry(node, mb, route.frame(at), name)
+			"toll":
+				data.arms.append_array(Landmarks.toll(node, mb, route.frame(at), name, data.solids, at))
+				data.tolls.append([at, name])
+				Landmarks.police(node, _side(10.6, at - 14.0), rng)
+				data.police.append([at - 14.0, 10.6])
+			_:
+				var side := float(p[1])
+				var airport: bool = p[2] == "airport"
+				# set back and turned towards the oncoming driver, so it is seen on the way in
+				var yaw := Basis(Vector3.UP, -side * (0.35 if airport else 0.5))
+				Landmarks.build(p[2], node, mb, _side(side * (48.0 if airport else 27.0), at) * Transform3D(yaw, Vector3.ZERO), name, rng)
+				data.solids.append([at - Landmarks.SPAN[p[2]] * 0.5, at + Landmarks.SPAN[p[2]] * 0.5, minf(side * 14.0, side * 60.0), maxf(side * 14.0, side * 60.0)])
+				Landmarks.pylon(node, mb, route.frame(at - 40.0, side * 10.4), name)
+
+## True when a named building stands on this side of the road at s.
+func _taken(side: float, s: float) -> bool:
+	if route.real.is_empty():
+		return false
+	for p in route.real.places:
+		var half: float = Landmarks.SPAN.get(p[2], 0.0) * 0.5
+		if p[1] != 0 and signf(float(p[1])) == side and s > p[0] - half - 70.0 and s < p[0] + half + 10.0:
+			return true
+	return false
 
 func _markings(mb: MB, s0: float, s1: float, half: float) -> void:
 	for x in [-half + 0.3, half - 0.45]:
@@ -171,6 +250,9 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 			var w := minf(rng.randf_range(7.0, 13.0), s1 - s)
 			if s1 - s - w < 5.0:
 				w = s1 - s
+			if _taken(side, s + w * 0.5):
+				s += w
+				continue
 			var t := _side(side * 12.6, s + w * 0.5)
 			if special == 0 and w > 12.0:
 				Scenery.mosque(mb, t * Transform3D(Basis.IDENTITY, Vector3(0, 0, -3)))
@@ -185,6 +267,8 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 			await get_tree().process_frame
 		# a second row fills the skyline
 		for k in 5:
+			if _taken(side, s0 + k * 16.0 + 8.0):
+				continue
 			var t := _side(side * rng.randf_range(30.0, 62.0), s0 + k * 16.0 + 8.0)
 			var height := rng.randf_range(8.0, 10.0 + size * 8.0)
 			var col := Color(Scenery.pick(rng, Scenery.WALLS))
@@ -225,11 +309,11 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 		# people
 		if spread:
 			await get_tree().process_frame
-		for k in 3:
+		for k in (3 if Quality.now.people >= 0.75 else 1):
 			var ps := s0 + rng.randf_range(4.0, 76.0)
 			var x: float = side * rng.randf_range(9.6, 11.0)
 			var walking := rng.randf() < 0.7
-			var p := People.make(rng.randi(), walking, 75.0)
+			var p := People.make(rng.randi(), walking, 75.0 * Quality.now.people)
 			node.add_child(p)
 			if walking:
 				data.walkers.append({"node": p, "s": ps, "x": x, "dir": -1.0 if rng.randf() < 0.5 else 1.0, "lo": s0 + 2.0, "hi": s1 - 2.0})
@@ -244,12 +328,18 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 				r.rotate_y(PI)
 			node.add_child(r)
 			data.solids.append([rs - 1.2, rs + 1.2, side * 7.1 - 0.6, side * 7.1 + 0.6])
-	if city == "dhaka":
+	if side_police(i):
+		Landmarks.police(node, _side(9.6, s0 + 44.0), rng)
+		data.police.append([s0 + 44.0, 9.6])
+	if city == "dhaka" and (route.real.is_empty() or (s0 < 500.0 and route.real.en.begins_with("Farmgate"))):
 		_metro(data, mb, s0, s1, i)
 	if biome == "hill":
 		_hills(mb, s0, s1, rng, 70.0, 28.0, "grass")
 	if city == "chattogram" and i % 3 == 0:
 		Scenery.crane(mb, _side(-75.0, s0 + 40.0))
+
+func side_police(i: int) -> bool:
+	return posmod(i, 9) == 3
 
 func _metro(data: Dictionary, mb: MB, s0: float, s1: float, i: int) -> void:
 	for k in 2:
@@ -384,7 +474,7 @@ func _highway(data: Dictionary, mb: MB, s0: float, s1: float, biome: String, rng
 		var side := 1.0 if rng.randf() < 0.5 else -1.0
 		Scenery.tea_stall(node, mb, _side(side * 13.0, s0 + 40.0), rng)
 		data.solids.append([s0 + 37.0, s0 + 43.0, minf(side * 11.5, side * 17.0), maxf(side * 11.5, side * 17.0)])
-	if posmod(i, 7) == 4:
+	if posmod(i, 7) == 4 and route.real.is_empty():
 		var t := route.frame(s0 + 20.0, 9.4) * Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 		for px in [-1.3, 1.3]:
 			mb.cylinder("metal", t, Vector3(px, 0, 0), 0.07, 2.4, Color("bbbbbb"), 6)

@@ -9,6 +9,11 @@ A driving game through Bangladesh for Android, built with [Godot 4.7.2](https://
 - One coin per minute of driving; levels unlock by driving time and by reaching cities.
 - Buttons, tilt, mouse or gamepad. Cameras: chase, cockpit, bonnet, far.
 
+## Modes
+Career (10 missions), Single Player (free drive or real routes), Race (3 rivals), and Multiplayer on the same
+Wi-Fi or phone hotspot. Real routes: Dhaka Elevated Expressway to the airport, a campus tour, Purbachal,
+and the Padma Bridge. Graphics presets, FPS limit and your own songs are in Settings.
+
 ## Building
 
 See [BUILDING.md](BUILDING.md). The version lives only in `metadata.json`.
