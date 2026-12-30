@@ -160,7 +160,7 @@ func close() -> void:
 		panel = null
 
 ## A card with a title, rows of [text, action, enabled] and optionally a text field.
-func card(title: String, rows: Array, side := false, note := "", hint := "") -> void:
+func card(title: String, rows: Array, side := false, note := "", hint := "", right := false) -> void:
 	close()
 	field = null
 	var holder := Control.new()
@@ -169,7 +169,9 @@ func card(title: String, rows: Array, side := false, note := "", hint := "") -> 
 	root.add_child(holder)
 	panel = holder
 	var box := PanelContainer.new()
-	if side:
+	if right:
+		_place(box, Control.PRESET_RIGHT_WIDE, Vector2(-490, 20), Vector2(460, -40))
+	elif side:
 		_place(box, Control.PRESET_LEFT_WIDE, Vector2(30, 20), Vector2(460, -40))
 	else:
 		_place(box, Control.PRESET_CENTER, Vector2(-270, -265), Vector2(540, 530))
@@ -200,6 +202,7 @@ func card(title: String, rows: Array, side := false, note := "", hint := "") -> 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 14
 	column.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -210,6 +213,7 @@ func card(title: String, rows: Array, side := false, note := "", hint := "") -> 
 		b.text = row[0]
 		b.disabled = row.size() > 2 and not row[2]
 		b.custom_minimum_size = Vector2(0, 52)
+		b.mouse_filter = Control.MOUSE_FILTER_PASS  # or a swipe that starts on a button cannot scroll
 		var what: String = row[1]
 		b.pressed.connect(func(): action.emit(what))
 		list.add_child(b)

@@ -40,24 +40,20 @@ def with_logo(base, width):
     out.alpha_composite(layer)
     return out
 
-def masked(img, radius):
-    mask = Image.new('L', img.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, img.width - 1, img.height - 1), radius, fill=255)
-    out = img.copy()
-    out.putalpha(mask)
-    return out
+# The launcher icon is the logo itself on a clear tile, so it keeps the shape of the picture.
+# (An adaptive icon would be cut to whatever shape the launcher likes, square included.)
+def clear_tile(size):
+    art = logo.copy()
+    art.thumbnail((size, size), Image.LANCZOS)
+    tile = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    tile.paste(art, ((size - art.width) // 2, (size - art.height) // 2), art)
+    return tile
 
-back = background()
-clear = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-# Adaptive layers are 108 units across with the middle 72 showing.
-front = with_logo(clear, round(SIZE * 67 / 108))
-square = with_logo(back, round(SIZE * 0.97))
 for density, scale in {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}.items():
     folder = root / 'android-res' / f'mipmap-{density}'
-    icon, layer = round(48 * scale), round(108 * scale)
-    front.resize((layer, layer), Image.LANCZOS).save(folder / 'ic_launcher_foreground.png', optimize=True)
-    back.resize((layer, layer), Image.LANCZOS).save(folder / 'ic_launcher_background.png', optimize=True)
-    masked(square, SIZE * 0.2).resize((icon, icon), Image.LANCZOS).save(folder / 'ic_launcher.png', optimize=True)
-    masked(square, SIZE // 2).resize((icon, icon), Image.LANCZOS).save(folder / 'ic_launcher_round.png', optimize=True)
-square.convert('RGB').resize((512, 512), Image.LANCZOS).save(root / 'public/play-store-icon.png', optimize=True)
-square.convert('RGB').resize((512, 512), Image.LANCZOS).save(root / 'game/icon.png', optimize=True)
+    clear_tile(round(48 * scale)).save(folder / 'ic_launcher.png', optimize=True)
+
+# The Play Store wants a full square, so it keeps the artwork behind the logo.
+square = with_logo(background(), round(SIZE * 0.97)).convert('RGB').resize((512, 512), Image.LANCZOS)
+square.save(root / 'public/play-store-icon.png', optimize=True)
+clear_tile(512).save(root / 'game/icon.png', optimize=True)

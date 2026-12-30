@@ -89,7 +89,7 @@ static func settings(g) -> void:
 		[Lang.t("আপডেট চেক করো", "Check for update"), "check"],
 		[Lang.t("ক্রেডিট ও লাইসেন্স", "Credits and licences"), "credits"],
 		_back(),
-	], true, Lang.t("ভার্সন ", "Version ") + str(ProjectSettings.get_setting("application/config/version", "")))
+	], true, Lang.t("ভার্সন ", "Version ") + str(ProjectSettings.get_setting("application/config/version", "")), "", true)
 
 static func graphics(g) -> void:
 	g.ui.card(Lang.t("গ্রাফিক্স", "Graphics"), [
@@ -98,7 +98,7 @@ static func graphics(g) -> void:
 		[Lang.t("FPS দেখাও:  ", "Show FPS:  ") + _on_off("showFps"), "set:showFps"],
 		[Lang.t("সময়:  ", "Time:  ") + Lang.t.callv(g.TIMES.get(Save.get_v("time"), g.TIMES.DAY)), "set:time"],
 		_back("settings"),
-	], true, Lang.t("গেম আটকালে লো বা মিডিয়াম দাও", "If it stutters, choose Low or Medium"))
+	], true, Lang.t("গেম আটকালে লো বা মিডিয়াম দাও", "If it stutters, choose Low or Medium"), "", true)
 
 static func sound(g) -> void:
 	var rows := [
@@ -110,12 +110,12 @@ static func sound(g) -> void:
 		rows.append([Lang.t("নিজের সব গান সরাও (%d)", "Remove your songs (%d)") % Songs.mine().size(), "songs_clear"])
 	rows.append([Lang.t("ইফেক্ট:  ", "Effects:  ") + _on_off("effects"), "set:effects"])
 	rows.append(_back("settings"))
-	g.ui.card(Lang.t("সাউন্ড", "Sound"), rows, true, Lang.t("MP3, OGG বা WAV — যেমন তোমার প্রিয় বাংলা গান", "MP3, OGG or WAV — your favourite songs"))
+	g.ui.card(Lang.t("সাউন্ড", "Sound"), rows, true, Lang.t("MP3, OGG বা WAV — যেমন তোমার প্রিয় বাংলা গান", "MP3, OGG or WAV — your favourite songs"), "", true)
 
 static func credits(g) -> void:
 	g.ui.card(Lang.t("ক্রেডিট", "Credits"), [_back("settings")], false,
 		Lang.t("গেমটি বানিয়েছেন\n", "A game by\n") + "Mohammad Mahfuz Rahman\n\n" +
-		"Car model: \"Car Concept\" by Eric Chadwick, DGG, CC BY 4.0 (changed)\nPeople: Microsoft Rocketbox, MIT\nFont: Hind Siliguri, OFL • Engine: Godot, MIT\nRoute facts: Wikipedia and news reports; bends are approximate. Not affiliated with the places shown.")
+		"Car model: \"Car Concept\" by Eric Chadwick, DGG, CC BY 4.0 (changed)\nPeople: Microsoft Rocketbox, MIT\nFont: Hind Siliguri, OFL • Engine: Godot, MIT\nRoute facts: Wikipedia and news reports; bends are approximate. Not affiliated with the places shown.", "", true)
 
 static func garage(g) -> void:
 	var c: Array = Data.CARS[g.garage_index]

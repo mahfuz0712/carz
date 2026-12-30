@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Gives a Godot APK the game's own launcher icons (the same resources the older app shipped).
+"""Gives a Godot APK the game's own launcher icon.
 
     brand_apk.py apktool.jar input.apk output.apk
 
-Godot puts bitmap layers in its adaptive icon, which some launchers (EMUI) then draw unmasked,
-and it sets no round icon. The output still needs to be aligned and signed.
+Godot ships an adaptive icon, which launchers cut into their own tile shape. This points the app
+at plain PNGs with a clear background instead. The output still needs to be aligned and signed.
 """
 import pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as work:
             xml.write_text(re.sub(pattern, '', xml.read_text()))
     manifest = out / 'AndroidManifest.xml'
     text, count = re.subn(r'android:icon="@mipmap/icon"',
-                          'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"',
+                          'android:icon="@mipmap/ic_launcher"',
                           manifest.read_text())
     if count != 1:
         sys.exit('brand_apk: the manifest icon was not where expected')
