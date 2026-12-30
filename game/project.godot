@@ -20,6 +20,9 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 
 textures/vram_compression/import_etc2_astc=true
+; The scene never has more than a sun and three small lamps; smaller arrays suit weak GPUs.
+limits/opengl/max_renderable_lights=8
+limits/opengl/max_lights_per_object=4
 
 [autoload]
 
