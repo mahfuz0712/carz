@@ -2,9 +2,11 @@ config_version=5
 
 [application]
 config/name="Carz"
-config/version="1.0.4"
+config/version="1.0.6"
 run/main_scene="res://main.tscn"
 config/icon="res://icon.png"
+boot_splash/image="res://icons/splash.png"
+boot_splash/bg_color=Color(0.043, 0.063, 0.125, 1)
 
 [display]
 window/size/viewport_width=1280

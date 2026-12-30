@@ -44,6 +44,10 @@ func update(s: float, delta: float, budget := 1) -> void:
 			c.train.transform = route.frame(c.train_s - CHUNK + c.train_at, 0.0, 9.3)
 			c.train.position -= c.node.position
 
+## Builds one piece at once (used while loading).
+func build_now(i: int) -> void:
+	await _make(i, false)
+
 func _make(i: int, spread: bool) -> void:
 	building = true
 	var data: Dictionary = await _build(i, spread)
@@ -110,7 +114,7 @@ func _build(i: int, spread := false) -> Dictionary:
 			_highway(data, mb, s0, s1, biome, rng, i, leg)
 	for end in [leg.start, leg.end]:
 		if end >= s0 and end < s1 and end > 0.0:
-			_arch(mb, node, end, Data.CITIES[leg.to if end == leg.end else leg.from][0])
+			_arch(mb, node, end, Lang.city(leg.to if end == leg.end else leg.from))
 	var mi := MeshInstance3D.new()
 	mi.mesh = mb.mesh(mats)
 	node.add_child(mi)
@@ -386,8 +390,8 @@ func _highway(data: Dictionary, mb: MB, s0: float, s1: float, biome: String, rng
 			mb.cylinder("metal", t, Vector3(px, 0, 0), 0.07, 2.4, Color("bbbbbb"), 6)
 		mb.box("gloss", t, Vector3(0, 2.9, 0), Vector3(3.6, 1.3, 0.1), Color("0b6b3a"), 2.0, true)
 		var km := int(ceil((leg.end - s0) / (leg.end - leg.start) * Data.road_km(leg.from, leg.to)))
-		Scenery.label(node, t, Vector3(0, 3.18, 0.07), Data.CITIES[leg.to][0], 0.52, Color.WHITE, 160.0, 3.3)
-		Scenery.label(node, t, Vector3(0, 2.6, 0.07), Data.bn_number(maxi(km, 1)) + " কিমি", 0.46, Color.WHITE, 160.0)
+		Scenery.label(node, t, Vector3(0, 3.18, 0.07), Lang.city(leg.to), 0.52, Color.WHITE, 160.0, 3.3)
+		Scenery.label(node, t, Vector3(0, 2.6, 0.07), Lang.number(maxi(km, 1)) + Lang.t(" কিমি", " km"), 0.46, Color.WHITE, 160.0)
 
 func _bridge(data: Dictionary, mb: MB, s0: float, s1: float, rng: RandomNumberGenerator) -> void:
 	_strip(mb, "asphalt", s0, s1, -7.8, 7.8, 0.0, Color.WHITE, 5.0)
@@ -426,4 +430,4 @@ func _arch(mb: MB, node: Node3D, s: float, name: String) -> void:
 	mb.box("gloss", t, Vector3(0, 7.7, 0), Vector3(21.6, 1.7, 0.5), Color("0b6b3a"), 2.0, true)
 	for face in [0.0, PI]:
 		var ft := t * Transform3D(Basis(Vector3.UP, face + PI), Vector3.ZERO)
-		Scenery.label(node, ft, Vector3(0, 7.7, 0.28), "স্বাগতম  —  " + name, 1.05, Color("fff8e1"), 320.0, 20.0)
+		Scenery.label(node, ft, Vector3(0, 7.7, 0.28), Lang.t("স্বাগতম  —  ", "WELCOME  —  ") + name, 1.05, Color("fff8e1"), 320.0, 20.0)

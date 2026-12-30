@@ -4,9 +4,10 @@
 Open the `game` folder in Godot 4.7.2 and press play (arrows/WASD, Shift for nitro, C camera, H horn).
 
 ## Android APK
-Needs Godot 4.7.2 with its export templates, the Android SDK (build-tools) and JDK 17:
+Needs Godot 4.7.2 with its export templates, the Android SDK (build-tools), JDK 17 and apktool
+(`APKTOOL=/path/to/apktool.jar`, used to put the launcher icons from `android-res/` into the APK):
 
-    GODOT=/path/to/godot ANDROID_HOME=... JAVA_HOME=... tools/build_apk.sh debug carz.apk
+    GODOT=/path/to/godot ANDROID_HOME=... JAVA_HOME=... APKTOOL=... tools/build_apk.sh debug carz.apk
 
 A release is signed with your own key, given only through the environment:
 `CARZ_KEYSTORE_FILE`, `CARZ_KEYSTORE_PASSWORD`, `CARZ_KEY_ALIAS`, `CARZ_KEY_PASSWORD`.

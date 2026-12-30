@@ -43,6 +43,7 @@ func _ready() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hud)
 	_build_hud()
+	relabel()
 
 func _box(col: Color, radius: int) -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
@@ -107,6 +108,13 @@ func _build_hud() -> void:
 	hud.add_child(trip_bar)
 	info_label = _label(hud, 25, Control.PRESET_TOP_LEFT, Vector2(28, 16), Vector2(320, 80), HORIZONTAL_ALIGNMENT_LEFT)
 	toast_label = _label(root, 40, Control.PRESET_CENTER_TOP, Vector2(-500, 100), Vector2(1000, 120))
+
+## Puts the HUD buttons in the chosen language.
+func relabel() -> void:
+	pads.gas.text = Lang.t("গ্যাস", "GAS")
+	pads.brake.text = Lang.t("ব্রেক", "BRAKE")
+	pads.horn.text = Lang.t("হর্ন", "HORN")
+	pads.camera.text = Lang.t("ক্যামেরা", "CAMERA")
 
 func toast(text: String, seconds := 3.0) -> void:
 	toast_label.text = text

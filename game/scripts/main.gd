@@ -2,11 +2,13 @@ extends Node3D
 ## The game: driving, traffic, trips between cities, progress and menus.
 
 const LATEST := "https://api.github.com/repos/mahfuz0712/carz/releases/latest"
-const CAMERAS := ["পেছন থেকে", "গাড়ির ভেতর", "বনেট", "দূর থেকে"]
+const CAMERAS := [["পেছন থেকে", "Chase"], ["গাড়ির ভেতর", "Cockpit"], ["বনেট", "Bonnet"], ["দূর থেকে", "Far"]]
 const TRACKS := ["City Drive", "Monsoon", "Highway Rush", "Old Town"]
-const CONTROLS := {"BUTTONS": "বাটন", "GYRO": "ফোন কাত করে", "MOUSE": "মাউস", "GAMEPAD": "গেমপ্যাড"}
-const TIMES := {"DAY": "দিন", "EVENING": "বিকেল", "NIGHT": "রাত"}
+const CONTROLS := {"BUTTONS": ["বাটন", "Buttons"], "GYRO": ["ফোন কাত করে", "Tilt"], "MOUSE": ["মাউস", "Mouse"], "GAMEPAD": ["গেমপ্যাড", "Gamepad"]}
+const BOOT_MARK := "user://starting"
+const TIMES := {"DAY": ["দিন", "Day"], "EVENING": ["বিকেল", "Evening"], "NIGHT": ["রাত", "Night"]}
 
+var started := false
 var route: Route
 var world: World
 var ui: UI
@@ -50,7 +52,19 @@ func _ready() -> void:
 	_rng.randomize()
 	get_tree().set_auto_accept_quit(true)
 	get_tree().set_quit_on_go_back(false)
+	Lang.english = Save.get_v("language") == "en"
+	var loading := Loading.new()
+	add_child(loading)
+	# If the last start never finished, start again with the heavy effects off.
+	var safe := FileAccess.file_exists(BOOT_MARK)
+	if safe:
+		Save.set_v("batterySaver", true)
+	FileAccess.open(BOOT_MARK, FileAccess.WRITE)
+	await loading.step(0.05, Lang.t("আকাশ", "Sky"))
 	_setup_sky()
+	add_child(camera)
+	camera.current = true
+	camera.far = 900.0
 	var city: String = Save.get_v("city")
 	if not Data.CITIES.has(city):
 		city = "dhaka"
@@ -59,21 +73,32 @@ func _ready() -> void:
 	world = World.new()
 	add_child(world)
 	world.setup(route)
-	world.update(s, 0.0, 12)
-	add_child(camera)
-	camera.current = true
-	camera.far = 900.0
+	var first := int(floor(s / World.CHUNK))
+	for k in 3:
+		await loading.step(0.2 + k * 0.2, Lang.t("রাস্তা ও দোকান", "Roads and shops"))
+		await world.build_now(first + k)
+	await loading.step(0.8, Lang.t("গাড়ি", "Car"))
 	ui = UI.new()
 	add_child(ui)
+	ui.hud.visible = false
 	ui.action.connect(_on_action)
 	_level = Save.level()
 	_setup_audio()
 	_load_car(Save.get_v("car"))
 	_apply_settings()
+	await loading.step(0.95, Lang.t("প্রস্তুত", "Ready"))
 	_show_menu()
 	add_child(_http)
 	_http.request_completed.connect(_on_release)
 	_http.request(LATEST, ["User-Agent: Carz", "Accept: application/vnd.github+json"])
+	started = true
+	loading.queue_free()
+	for i in 30:
+		await get_tree().process_frame
+	DirAccess.remove_absolute(BOOT_MARK)
+	print("Carz started in %d ms%s" % [Time.get_ticks_msec(), " (safe mode)" if safe else ""])
+	if safe:
+		ui.toast(Lang.t("ব্যাটারি সেভার চালু করা হয়েছে", "Battery saver was switched on"), 4.0)
 
 func _setup_sky() -> void:
 	sky_mat.shader = load("res://scripts/sky.gdshader")
@@ -220,57 +245,58 @@ func _show_menu() -> void:
 	driving = false
 	ui.hud.visible = false
 	_engine.stop()
-	var rows := [["▶  চালাও", "drive"], ["গ্যারেজ", "garage"], ["সেটিংস", "settings"]]
+	var rows := [[Lang.t("▶  চালাও", "▶  Drive"), "drive"], [Lang.t("গ্যারেজ", "Garage"), "garage"], [Lang.t("সেটিংস", "Settings"), "settings"]]
 	if update_url != "":
-		rows.append(["নতুন আপডেট " + update_version + " নামাও", "update"])
-	rows.append(["বের হও", "quit"])
-	ui.card("CARZ", rows, true, "লেভেল %d  •  কয়েন %d  •  %d/%d শহর\n%s → %s" % [
+		rows.append([Lang.t("নতুন আপডেট %s নামাও", "Download update %s") % update_version, "update"])
+	rows.append([Lang.t("বের হও", "Exit"), "quit"])
+	ui.card("CARZ", rows, true, Lang.t("লেভেল %d  •  কয়েন %d  •  %d/%d শহর\n%s → %s", "Level %d  •  Coins %d  •  %d/%d cities\n%s → %s") % [
 		Save.level(), Save.get_v("coins"), Save.get_v("visited").size(), Data.CITIES.size(),
-		Data.CITIES[route.leg_at(s).from][0], Data.CITIES[next_city][0]])
+		Lang.city(route.leg_at(s).from), Lang.city(next_city)])
 
 func _show_settings() -> void:
-	var on := func(k): return "চালু" if Save.get_v(k) else "বন্ধ"
-	ui.card("সেটিংস", [
-		["সময়:  " + TIMES.get(Save.get_v("time"), "দিন"), "time"],
-		["কন্ট্রোল:  " + CONTROLS.get(Save.get_v("controls"), "বাটন"), "controls"],
-		["নিজে থেকে গ্যাস:  " + on.call("autoThrottle"), "autoThrottle"],
-		["মিউজিক:  " + on.call("music"), "music"],
-		["গান:  " + TRACKS[clampi(Save.get_v("track"), 0, 3)], "track"],
-		["ইফেক্ট:  " + on.call("effects"), "effects"],
-		["ব্যাটারি সেভার:  " + on.call("batterySaver"), "batterySaver"],
-		["আপডেট চেক করো", "check"],
-		["কৃতজ্ঞতা ও লাইসেন্স", "credits"],
-		["ফিরে যাও", "menu"],
-	], true, "ভার্সন " + str(ProjectSettings.get_setting("application/config/version", "")))
+	var on := func(k): return Lang.t("চালু", "On") if Save.get_v(k) else Lang.t("বন্ধ", "Off")
+	ui.card(Lang.t("সেটিংস", "Settings"), [
+		["ভাষা / Language:  " + Lang.t("বাংলা", "English"), "language"],
+		[Lang.t("সময়:  ", "Time:  ") + Lang.t.callv(TIMES.get(Save.get_v("time"), TIMES.DAY)), "time"],
+		[Lang.t("কন্ট্রোল:  ", "Controls:  ") + Lang.t.callv(CONTROLS.get(Save.get_v("controls"), CONTROLS.BUTTONS)), "controls"],
+		[Lang.t("নিজে থেকে গ্যাস:  ", "Auto throttle:  ") + on.call("autoThrottle"), "autoThrottle"],
+		[Lang.t("মিউজিক:  ", "Music:  ") + on.call("music"), "music"],
+		[Lang.t("গান:  ", "Track:  ") + TRACKS[clampi(Save.get_v("track"), 0, 3)], "track"],
+		[Lang.t("ইফেক্ট:  ", "Effects:  ") + on.call("effects"), "effects"],
+		[Lang.t("ব্যাটারি সেভার:  ", "Battery saver:  ") + on.call("batterySaver"), "batterySaver"],
+		[Lang.t("আপডেট চেক করো", "Check for update"), "check"],
+		[Lang.t("কৃতজ্ঞতা ও লাইসেন্স", "Credits & licences"), "credits"],
+		[Lang.t("ফিরে যাও", "Back"), "menu"],
+	], true, Lang.t("ভার্সন ", "Version ") + str(ProjectSettings.get_setting("application/config/version", "")))
 
 func _show_garage() -> void:
 	var c: Array = Data.CARS[garage_index]
 	_load_car(c[0])
 	var owned: bool = Save.get_v("owned").has(c[0])
-	var label := "বেছে নাও"
+	var label := Lang.t("বেছে নাও", "Select")
 	var ok := true
 	if Save.get_v("car") == c[0]:
-		label = "চালু আছে"
+		label = Lang.t("চালু আছে", "Selected")
 		ok = false
 	elif not owned:
 		if Save.level() < c[10]:
-			label = "লেভেল %d এ খুলবে" % c[10]
+			label = Lang.t("লেভেল %d এ খুলবে", "Unlocks at level %d") % c[10]
 			ok = false
 		else:
-			label = "কিনো — %d কয়েন" % c[9]
+			label = Lang.t("কিনো — %d কয়েন", "Buy — %d coins") % c[9]
 			ok = Save.get_v("coins") >= c[9]
-	ui.card(c[1], [[label, "buy", ok], ["পরের গাড়ি  ▶", "car_next"], ["◀  আগের গাড়ি", "car_prev"], ["ফিরে যাও", "garage_back"]], true,
-		"স্পিড %d km/h  •  পিকআপ %d\nগ্রিপ %.1f  •  কয়েন %d" % [int(c[2] * 2.7), c[3], c[5], Save.get_v("coins")])
+	ui.card(c[1], [[label, "buy", ok], [Lang.t("পরের গাড়ি  ▶", "Next car  ▶"), "car_next"], [Lang.t("◀  আগের গাড়ি", "◀  Previous car"), "car_prev"], [Lang.t("ফিরে যাও", "Back"), "garage_back"]], true,
+		Lang.t("স্পিড %d km/h  •  পিকআপ %d\nগ্রিপ %.1f  •  কয়েন %d", "Top %d km/h  •  Pickup %d\nGrip %.1f  •  Coins %d") % [int(c[2] * 2.7), c[3], c[5], Save.get_v("coins")])
 
 func _show_pause() -> void:
 	ui.hud.visible = false
 	driving = false
 	_engine.stop()
-	var rows := [["▶  চালিয়ে যাও", "resume"]]
+	var rows := [[Lang.t("▶  চালিয়ে যাও", "▶  Resume"), "resume"]]
 	for n in Data.neighbours(route.leg_at(s).from):
-		rows.append([("✓ " if n[0] == next_city else "") + "গন্তব্য: %s  (%s কিমি)" % [Data.CITIES[n[0]][0], Data.bn_number(n[1])], "go:" + n[0]])
-	rows.append(["মূল মেনু", "menu"])
-	ui.card("বিরতি", rows, false, "পরের গন্তব্য বেছে নাও")
+		rows.append([("✓ " if n[0] == next_city else "") + Lang.t("গন্তব্য: %s  (%s কিমি)", "Go to %s  (%s km)") % [Lang.city(n[0]), Lang.number(n[1])], "go:" + n[0]])
+	rows.append([Lang.t("মূল মেনু", "Main menu"), "menu"])
+	ui.card(Lang.t("বিরতি", "Paused"), rows, false, Lang.t("পরের গন্তব্য বেছে নাও", "Choose the next destination"))
 
 func _on_action(name: String) -> void:
 	if name.begins_with("go:"):
@@ -280,7 +306,7 @@ func _on_action(name: String) -> void:
 		if s - leg.start < Route.CITY:
 			route.replace_leg(next_city)
 		else:
-			ui.toast("হাইওয়েতে আছো — %s পৌঁছে তারপর বদলাতে পারবে" % Data.CITIES[leg.to][0])
+			ui.toast(Lang.t("হাইওয়েতে আছো — %s পৌঁছে তারপর বদলাতে পারবে", "On the highway — change it after %s") % Lang.city(leg.to))
 			next_city = leg.to
 		_show_pause()
 		return
@@ -321,14 +347,20 @@ func _on_action(name: String) -> void:
 			_show_menu()
 		"camera":
 			Save.set_v("camera", (Save.get_v("camera") + 1) % CAMERAS.size())
-			ui.toast(CAMERAS[Save.get_v("camera")], 1.2)
+			ui.toast(Lang.t.callv(CAMERAS[Save.get_v("camera")]), 1.2)
+		"language":
+			Lang.english = not Lang.english
+			Save.set_v("language", "en" if Lang.english else "bn")
+			Save.flush()
+			ui.relabel()
+			_show_settings()
 		"horn": _sound("horn")
 		"credits":
-			ui.card("কৃতজ্ঞতা", [["ফিরে যাও", "settings"]], false,
+			ui.card(Lang.t("কৃতজ্ঞতা", "Credits"), [[Lang.t("ফিরে যাও", "Back"), "settings"]], false,
 				"Car model: \"Car Concept\" by Eric Chadwick, Darmstadt Graphics Group GmbH, CC BY 4.0 (colours, plate and badges changed)\nPeople: Microsoft Rocketbox avatars, MIT License\nFont: Hind Siliguri, SIL OFL 1.1\nEngine: Godot Engine, MIT License")
 		"update": OS.shell_open(update_url)
 		"check":
-			ui.toast("খুঁজছি…", 2.0)
+			ui.toast(Lang.t("খুঁজছি…", "Checking…"), 2.0)
 			_http.cancel_request()
 			_http.request(LATEST, ["User-Agent: Carz"])
 		"time", "controls", "autoThrottle", "music", "track", "effects", "batterySaver":
@@ -351,15 +383,15 @@ func _on_release(_result: int, code: int, _headers: PackedStringArray, body: Pac
 	var tag := str(data.get("tag_name", ""))
 	var mine := str(ProjectSettings.get_setting("application/config/version", "0"))
 	if not _newer(tag, mine):
-		if ui.toast_label.text == "খুঁজছি…":
-			ui.toast("তোমার গেম আপ টু ডেট")
+		if ui.toast_label.text == Lang.t("খুঁজছি…", "Checking…"):
+			ui.toast(Lang.t("তোমার গেম আপ টু ডেট", "Your game is up to date"))
 		return
 	for a in data.get("assets", []):
 		var url := str(a.get("browser_download_url", ""))
 		if url.ends_with(".apk") and url.contains("arm64-v8a") and url.begins_with("https://github.com/"):
 			update_url = url
 			update_version = tag
-			ui.toast("নতুন আপডেট " + tag + " এসেছে — মেনু থেকে নামাও", 5.0)
+			ui.toast(Lang.t("নতুন আপডেট %s এসেছে — মেনু থেকে নামাও", "Update %s is out — get it from the menu") % tag, 5.0)
 			if not driving:
 				_show_menu()
 
@@ -374,6 +406,8 @@ func _newer(a: String, b: String) -> bool:
 	return false
 
 func _notification(what: int) -> void:
+	if not started:
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if driving:
 			_show_pause()
@@ -383,6 +417,8 @@ func _notification(what: int) -> void:
 		_show_pause()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not started:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		_show_pause() if driving else _show_menu()
 	elif event is InputEventKey and event.pressed and not event.echo and driving:
@@ -474,7 +510,7 @@ func _drive(delta: float) -> void:
 		if _second >= 60.0:
 			_second -= 60.0
 			Save.set_v("coins", Save.get_v("coins") + 1)
-			ui.toast("+১ কয়েন", 2.0)
+			ui.toast(Lang.t("+১ কয়েন", "+1 coin"), 2.0)
 			Save.flush()
 	else:
 		_second = minf(_second, 59.0)
@@ -484,7 +520,7 @@ func _drive(delta: float) -> void:
 		Save.set_v("unlocked", level)
 		Save.flush()
 		_sound("fanfare")
-		ui.toast("লেভেল %d আনলক!" % level, 3.5)
+		ui.toast(Lang.t("লেভেল %d আনলক!", "Level %d unlocked!") % level, 3.5)
 	_engine.pitch_scale = 0.7 + fposmod(speed, 16.0) / 16.0 * 0.7 + speed / 55.0
 	_engine.volume_db = -13.0 + (4.0 if boosting else 0.0)
 
@@ -511,7 +547,7 @@ func _trip() -> void:
 	next_city = _choose_next(here)
 	route.add_leg(here, next_city)
 	_sound("fanfare")
-	ui.toast("স্বাগতম %s!\nপরের গন্তব্য %s" % [Data.CITIES[here][0], Data.CITIES[next_city][0]], 5.0)
+	ui.toast(Lang.t("স্বাগতম %s!\nপরের গন্তব্য %s", "Welcome to %s!\nNext: %s") % [Lang.city(here), Lang.city(next_city)], 5.0)
 
 func _traffic(delta: float) -> void:
 	var city := route.city_at(s) != ""
@@ -610,6 +646,8 @@ func _camera(delta: float) -> void:
 			camera.look_at_from_position(frame.origin + Vector3(0, high, 0) + jolt, route.at(s + 7.0, x * 0.92, 0.7))
 
 func _process(delta: float) -> void:
+	if not started:
+		return
 	delta = minf(delta, 0.05)
 	if driving:
 		_drive(delta)
@@ -631,6 +669,6 @@ func _process(delta: float) -> void:
 		ui.nitro_bar.value = nitro
 		var part: float = clampf((s - leg.start) / (leg.end - leg.start), 0.0, 1.0)
 		var km := int(ceil((1.0 - part) * Data.road_km(leg.from, leg.to)))
-		ui.trip_label.text = "%s → %s   %s কিমি" % [Data.CITIES[leg.from][0], Data.CITIES[leg.to][0], Data.bn_number(km)]
+		ui.trip_label.text = Lang.t("%s → %s   %s কিমি", "%s → %s   %s km") % [Lang.city(leg.from), Lang.city(leg.to), Lang.number(km)]
 		ui.trip_bar.value = part
-		ui.info_label.text = "লেভেল %d\nকয়েন %d" % [Save.level(), Save.get_v("coins")]
+		ui.info_label.text = Lang.t("লেভেল %d\nকয়েন %d", "Level %d\nCoins %d") % [Save.level(), Save.get_v("coins")]

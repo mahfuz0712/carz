@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ main, master, godot ]
+    branches: [ main, master ]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -87,6 +87,12 @@ jobs:
           curl -sSfL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
           unzip -q -j /tmp/templates.tpz templates/android_release.apk templates/android_debug.apk templates/version.txt \
             -d ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+
+      - name: Download apktool
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar
+          echo "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa  $RUNNER_TEMP/apktool.jar" | sha256sum -c
+          echo "APKTOOL=$RUNNER_TEMP/apktool.jar" >> "$GITHUB_ENV"
 
       - name: Prepare release signing
         if: env.BUILD_TYPE == 'release'

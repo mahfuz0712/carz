@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Android APK with Godot.
 #   tools/build_apk.sh debug|release OUTPUT.apk
-# Needs: GODOT (editor binary), ANDROID_HOME, JAVA_HOME, and Godot's export templates installed.
+# Needs: GODOT (editor binary), APKTOOL (apktool jar), ANDROID_HOME, JAVA_HOME, and Godot's export templates.
 # release also needs CARZ_KEYSTORE_FILE, CARZ_KEYSTORE_PASSWORD, CARZ_KEY_ALIAS, CARZ_KEY_PASSWORD.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,6 +32,9 @@ export/android/debug_keystore_user = "androiddebugkey"
 export/android/debug_keystore_pass = "android"
 SETTINGS
 
+if [ -n "${EMULATOR:-}" ]; then
+  sed -i "s|^architectures/x86_64=.*|architectures/x86_64=true|" game/export_presets.cfg
+fi
 "$GODOT" --headless --path game --import
 mkdir -p "$(dirname "$out")"
 # Godot signs with the throwaway key; a release is then signed again with the real one below.
@@ -41,10 +44,17 @@ GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android \
   "$GODOT" --headless --path game "--export-$kind" Android "$out"
 test -s "$out"
 
-apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-if [ "$kind" = release ] && [ -n "${CARZ_KEYSTORE_FILE:-}" ]; then
-  "$apksigner" sign --ks "$CARZ_KEYSTORE_FILE" --ks-key-alias "$CARZ_KEY_ALIAS" \
+tools_dir="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+python3 tools/brand_apk.py "$APKTOOL" "$out" "$work/branded.apk"
+page=(-p); "${tools_dir}zipalign" 2>&1 | grep -q -- "-P <" && page=(-P 16)
+"${tools_dir}zipalign" "${page[@]}" -f 4 "$work/branded.apk" "$out"
+
+if [ "$kind" = release ]; then
+  : "${CARZ_KEYSTORE_FILE:?}" "${CARZ_KEYSTORE_PASSWORD:?}" "${CARZ_KEY_ALIAS:?}" "${CARZ_KEY_PASSWORD:?}"
+  "${tools_dir}apksigner" sign --ks "$CARZ_KEYSTORE_FILE" --ks-key-alias "$CARZ_KEY_ALIAS" \
     --ks-pass env:CARZ_KEYSTORE_PASSWORD --key-pass env:CARZ_KEY_PASSWORD "$out"
-  rm -f "$out.idsig"
+else
+  "${tools_dir}apksigner" sign --ks "$work/debug.keystore" --ks-pass pass:android "$out"
 fi
-"$apksigner" verify --print-certs "$out" | grep -i "SHA-256"
+rm -f "$out.idsig"
+"${tools_dir}apksigner" verify --print-certs "$out" | grep -i "SHA-256"
