@@ -62,6 +62,10 @@ var race_length := 0.0
 var _others := {}      # net player id -> car
 var _toll_at := -1.0
 var _fine_wait := 0.0
+var tilt := Tilt.new()
+var _tilt_warned := false
+var _people_wait := 0.0
+var _res := Resolution.new()
 var _whistle := AudioStreamPlayer.new()
 
 func _ready() -> void:
@@ -192,6 +196,7 @@ func _sky(top: String, horizon: String, cloud: String, cover: float) -> void:
 func _apply_settings() -> void:
 	Engine.max_fps = Save.get_v("fps")
 	Quality.apply(Save.get_v("quality"), get_viewport(), sun, env)
+	_res.reset(Save.get_v("quality"), get_viewport(), Save.get_v("fps"))
 	_apply_time()
 	_play_track(false)
 
@@ -317,6 +322,7 @@ func start_session(new_mode: String, id: String, distance := 0.0, which := -1) -
 	if busy:
 		return
 	busy = true
+	tilt.reset()
 	_leave_garage()
 	driving = false
 	live = false
@@ -632,14 +638,16 @@ func _read_controls() -> Dictionary:
 	if ui.pressed("right") or Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
 		turn -= 1.0
 	if mode == "GYRO":
-		var g := Input.get_accelerometer()
-		if g != Vector3.ZERO:
-			turn = clampf(-g.x / 3.5 * float(Save.get_v("tilt")), -1.0, 1.0)
+		turn = tilt.read(float(Save.get_v("tilt")), turn)
+		if driving and not tilt.seen and timer > 3.0 and not _tilt_warned:
+			_tilt_warned = true
+			ui.toast(Lang.t("এই ফোনে টিল্ট সেন্সর থেকে সাড়া নেই — বাটন বেছে নাও", "No reading from the tilt sensor - choose Buttons"), 4.0)
 	elif mode == "MOUSE" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var w := get_viewport().get_visible_rect().size.x
 		turn = clampf((w * 0.5 - get_viewport().get_mouse_position().x) / (w * 0.25), -1.0, 1.0)
 	var axis := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-	if absf(axis) > 0.15:
+	# Some phones list their own sensors as a joystick, so the stick only counts when chosen.
+	if mode == "GAMEPAD" and absf(axis) > 0.15:
 		turn = -axis
 	gas = gas or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.2
 	brake = brake or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.2
@@ -1004,6 +1012,11 @@ func _process(delta: float) -> void:
 		steer = 0.0
 		yaw = 0.0
 	world.update(s, delta, 1)
+	_res.update(delta, get_viewport(), driving)
+	_people_wait -= delta
+	if _people_wait <= 0.0:
+		_people_wait = 0.25
+		People.tick(get_tree(), camera)
 	_traffic(delta)
 	_animate(delta)
 	if mode == "net" and live or mode == "net" and net.connected and race != null:

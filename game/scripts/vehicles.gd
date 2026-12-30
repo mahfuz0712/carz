@@ -26,17 +26,6 @@ static func sports_car(paint: Color, trim: Color, plate := "ঢাকা মে�
 	tail.emission_enabled = true
 	tail.emission = Color(1, 0.03, 0.02)
 	tail.emission_energy_multiplier = 0.4
-	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
-		for i in mi.mesh.get_surface_count():
-			var name := mi.mesh.surface_get_material(i).resource_name
-			var m: Material = null
-			if name.begins_with("Paint 1"): m = body
-			elif name.begins_with("Paint 2"): m = second
-			elif name == "Glass": m = glass
-			elif name == "Brakelight": m = tail
-			elif name.contains("Carmine"): m = leather
-			if m != null:
-				mi.set_surface_override_material(i, m)
 	# The sample model carries its authors' marks on the plate and the wheel hub.
 	for node: Node3D in car.find_children("*", "Node3D", true, false):
 		var n := String(node.name)
@@ -93,7 +82,133 @@ static func sports_car(paint: Color, trim: Color, plate := "ঢাকা মে�
 		var node := car.find_child(n, true, false)
 		if node != null:
 			roof.append(node)
+	var paints := func(name: String) -> Material:
+		if name.begins_with("Paint 1"): return body
+		if name.begins_with("Paint 2"): return second
+		if name == "Glass": return glass
+		if name == "Brakelight": return tail
+		if name.contains("Carmine"): return leather
+		return null
+	roof = _merge(car, wheels, roof, paints)
 	return {"node": car, "wheels": wheels, "front": front, "tail": tail, "roof": roof}
+
+## The model is about a hundred small meshes, each one its own draw. Parts that move together
+## are joined into one mesh with one surface per material: the same picture, far fewer draws.
+static func _merge(car: Node3D, wheels: Array, roof: Array, paints: Callable) -> Array:
+	var groups := {}  # key -> {root, parts: [[mesh instance, transform in root]]}
+	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+		if mi.material_override != null or not _shown(car, mi):
+			continue
+		var key := "body"
+		var root: Node3D = car
+		var moves := false
+		var p: Node = mi
+		while p != car:
+			var n := String(p.name)
+			if wheels.has(p):
+				key = "wheel%d" % wheels.find(p)
+				root = p
+				break
+			if n.begins_with("InteriorSteeringWheel") or n.contains("BrakePad"):
+				moves = true
+			if roof.has(p):
+				key = "roof"
+			elif key == "body" and n.begins_with("Interior"):
+				key = "inner"
+			p = p.get_parent()
+		if moves:
+			for i in mi.mesh.get_surface_count():
+				var m: Material = paints.call(mi.mesh.surface_get_material(i).resource_name)
+				if m != null:
+					mi.set_surface_override_material(i, m)
+			continue
+		if not groups.has(key):
+			groups[key] = {"root": root, "parts": []}
+		groups[key].parts.append([mi, _in_car(root, mi)])
+	var tops := []
+	for key: String in groups:
+		var cached := "car_" + key
+		if not _cache.has(cached):
+			_cache[cached] = _join(groups[key].parts)
+		var joined := MeshInstance3D.new()
+		joined.mesh = _cache[cached][0]
+		var names: PackedStringArray = _cache[cached][1]
+		for i in names.size():
+			var m: Material = paints.call(names[i])
+			if m != null:
+				joined.set_surface_override_material(i, m)
+		if key == "inner":
+			joined.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		groups[key].root.add_child(joined)
+		if key == "roof":
+			tops.append(joined)
+		for part in groups[key].parts:
+			part[0].mesh = null
+	return tops
+
+static func _shown(car: Node, node: Node) -> bool:
+	while node != car:
+		if not (node as Node3D).visible:
+			return false
+		node = node.get_parent()
+	return true
+
+## Returns [mesh with levels of detail, material names per surface].
+static func _join(parts: Array) -> Array:
+	var by_material := {}
+	for part in parts:
+		var mesh: Mesh = part[0].mesh
+		var xf: Transform3D = part[1]
+		var turn := xf.basis.inverse().transposed()
+		var mirrored := xf.basis.determinant() < 0.0
+		for i in mesh.get_surface_count():
+			var material := mesh.surface_get_material(i)
+			if not by_material.has(material):
+				by_material[material] = [PackedVector3Array(), PackedVector3Array(), PackedFloat32Array(), PackedVector2Array(), PackedInt32Array()]
+			var out: Array = by_material[material]
+			var src := mesh.surface_get_arrays(i)
+			var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+			var base: int = out[0].size()
+			out[0].append_array(xf * verts)
+			for k in verts.size():
+				out[1].append((turn * src[Mesh.ARRAY_NORMAL][k]).normalized())
+			var tangents = src[Mesh.ARRAY_TANGENT]
+			for k in verts.size():
+				var t := Vector3.RIGHT
+				var w := 1.0
+				if tangents != null and tangents.size() > 0:
+					t = (xf.basis * Vector3(tangents[k * 4], tangents[k * 4 + 1], tangents[k * 4 + 2])).normalized()
+					w = tangents[k * 4 + 3] * (-1.0 if mirrored else 1.0)
+				out[2].append_array(PackedFloat32Array([t.x, t.y, t.z, w]))
+			var uv = src[Mesh.ARRAY_TEX_UV]
+			if uv != null and uv.size() == verts.size():
+				out[3].append_array(uv)
+			else:
+				var blank := PackedVector2Array()
+				blank.resize(verts.size())
+				out[3].append_array(blank)
+			var index = src[Mesh.ARRAY_INDEX]
+			if index == null or index.size() == 0:
+				index = range(verts.size())
+			for k in range(0, index.size(), 3):
+				out[4].append(base + index[k])
+				out[4].append(base + index[k + (2 if mirrored else 1)])
+				out[4].append(base + index[k + (1 if mirrored else 2)])
+	var builder := ImporterMesh.new()
+	var names := PackedStringArray()
+	for material: Material in by_material:
+		var out: Array = by_material[material]
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = out[0]
+		arrays[Mesh.ARRAY_NORMAL] = out[1]
+		arrays[Mesh.ARRAY_TANGENT] = out[2]
+		arrays[Mesh.ARRAY_TEX_UV] = out[3]
+		arrays[Mesh.ARRAY_INDEX] = out[4]
+		builder.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, material)
+		names.append(material.resource_name)
+	builder.generate_lods(25.0, 60.0, [])
+	return [builder.get_mesh(), names]
 
 static func _in_car(car: Node, node: Node3D) -> Transform3D:
 	var t := node.transform

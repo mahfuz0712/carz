@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Carz"
-config/version="1.0.7"
+config/version="1.0.8"
 run/main_scene="res://main.tscn"
 config/icon="res://icon.png"
 boot_splash/image="res://icons/splash.png"
@@ -28,3 +28,4 @@ Save="*res://scripts/save.gd"
 
 pointing/emulate_touch_from_mouse=true
 sensors/enable_accelerometer=true
+sensors/enable_gravity=true

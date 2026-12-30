@@ -15,7 +15,6 @@ static var now: Dictionary = SETS.high
 
 static func apply(id: String, viewport: Viewport, sun: DirectionalLight3D, env: Environment) -> void:
 	now = SETS.get(id, SETS.high)
-	viewport.scaling_3d_scale = now.scale
 	viewport.msaa_3d = now.msaa
 	sun.shadow_enabled = now.shadow > 0
 	if now.shadow > 0:

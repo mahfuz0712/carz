@@ -15,17 +15,11 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(['java', '-jar', jar, 'd', '--no-src', '-q', '-o', str(out), source], check=True)
     for folder in icons.glob('mipmap-*'):
         shutil.copytree(folder, out / 'res' / folder.name, dirs_exist_ok=True)
-    for name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
-        xml = out / 'res/mipmap-anydpi-v26' / name
-        xml.write_text(xml.read_text().replace('@color/icon_background', '@color/carz_icon_background'))
     # themed_icon is an export-time template with no file in the APK; aapt cannot rebuild the entry.
     for xml, pattern in ((out / 'res/values-anydpi-v26/mipmaps.xml', r'[ \t]*<item type="mipmap" name="themed_icon">.*?</item>\n'),
                          (out / 'res/values/public.xml', r'[ \t]*<public type="mipmap" name="themed_icon"[^>]*/>\n')):
         if xml.exists():
             xml.write_text(re.sub(pattern, '', xml.read_text()))
-    colors = out / 'res/values/colors.xml'
-    colors.write_text(colors.read_text().replace(
-        '</resources>', '    <color name="carz_icon_background">#ff0b1020</color>\n</resources>'))
     manifest = out / 'AndroidManifest.xml'
     text, count = re.subn(r'android:icon="@mipmap/icon"',
                           'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"',

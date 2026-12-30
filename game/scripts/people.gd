@@ -76,4 +76,18 @@ static func make(index: int, walking: bool, far := 90.0) -> Node3D:
 	player.ready.connect(func():
 		player.play("go")
 		player.seek(randf() * player.current_animation_length))
+	person.add_to_group("people")
+	person.set_meta("player", player)
 	return person
+
+## Only the people close enough to be seen moving are animated; the rest hold their pose.
+static func tick(tree: SceneTree, camera: Camera3D) -> void:
+	var eye := camera.global_position
+	var ahead := -camera.global_basis.z
+	for p: Node3D in tree.get_nodes_in_group("people"):
+		var to := p.global_position - eye
+		var far := to.length_squared()
+		var player: AnimationPlayer = p.get_meta("player")
+		var on := far < 55.0 * 55.0 and (far < 144.0 or to.dot(ahead) > 0.0)
+		if player.active != on:
+			player.active = on

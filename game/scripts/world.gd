@@ -10,6 +10,13 @@ var mats: Dictionary
 var chunks := {}  # index -> {node, solids, walkers, train}
 var building := false  # a piece is being built over several frames
 var version := 0      # changes when the road is replaced
+var _slice := 0       # when the current frame's share of building began
+
+## Hands the frame back once a few milliseconds have gone into building.
+func _breathe(spread: bool) -> void:
+	if spread and Time.get_ticks_usec() - _slice > 3500:
+		await get_tree().process_frame
+		_slice = Time.get_ticks_usec()
 
 func setup(r: Route) -> void:
 	route = r
@@ -118,6 +125,7 @@ func _side(x: float, s: float) -> Transform3D:
 	return route.frame(s, x) * Transform3D(Basis(Vector3.UP, -signf(x) * PI / 2), Vector3.ZERO)
 
 func _build(i: int, spread := false) -> Dictionary:
+	_slice = Time.get_ticks_usec()
 	var node := Node3D.new()
 	var data := {"node": node, "solids": [], "walkers": [], "train": null, "train_at": 0.0, "train_s": 0.0, "arms": [], "tolls": [], "police": []}
 	var s0 := i * CHUNK
@@ -245,8 +253,7 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 		var s := s0
 		var special := rng.randi() % 14
 		while s < s1 - 4.0:
-			if spread:
-				await get_tree().process_frame
+			await _breathe(spread)
 			var w := minf(rng.randf_range(7.0, 13.0), s1 - s)
 			if s1 - s - w < 5.0:
 				w = s1 - s
@@ -263,10 +270,10 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 					floors = rng.randi_range(7, 10)
 				Scenery.building(node, mb, t, w - rng.randf_range(0.0, 0.5), floors, rng, true)
 			s += w
-		if spread:
-			await get_tree().process_frame
+		await _breathe(spread)
 		# a second row fills the skyline
 		for k in 5:
+			await _breathe(spread)
 			if _taken(side, s0 + k * 16.0 + 8.0):
 				continue
 			var t := _side(side * rng.randf_range(30.0, 62.0), s0 + k * 16.0 + 8.0)
@@ -280,6 +287,7 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 		data.solids.append([s0, s1, minf(side * 11.4, side * 40.0), maxf(side * 11.4, side * 40.0)])
 		# lamp posts, utility poles and their tangle of wires
 		for k in 2:
+			await _breathe(spread)
 			var ps: float = s0 + 12.0 + k * 40.0 + (20.0 if side > 0 else 0.0)
 			var x: float = side * 8.4
 			mb.cylinder("concrete", Transform3D.IDENTITY, route.at(ps, x), 0.16, 8.6, Color.WHITE, 8, 0.11)
@@ -288,6 +296,7 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 			mb.beam("metal", route.at(ps, x, 8.4), head, 0.09, Color("555555"))
 			mb.box("glow", Transform3D.IDENTITY, head, Vector3(0.45, 0.14, 0.45), Color.WHITE)
 		for w in 5:
+			await _breathe(spread)
 			var y := 6.4 + w * 0.28
 			var x: float = side * (8.4 + (w % 2) * 0.12)
 			var sag := rng.randf_range(0.25, 0.8)
@@ -298,6 +307,7 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 				mb.beam("plain", route.at(a, x, ya), route.at(a + 10.0, x, yb), 0.025, Color("111111"))
 		# street trees
 		for k in 2:
+			await _breathe(spread)
 			if rng.randf() < 0.55:
 				var ts := s0 + rng.randf_range(2.0, 38.0) + k * 40.0
 				var pos := route.at(ts, side * 9.0, 0.16)
@@ -307,9 +317,9 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 					Scenery.tree(mb, pos, rng, "flower" if rng.randf() < 0.18 else "leaves")
 				data.solids.append([ts - 0.35, ts + 0.35, side * 9.0 - 0.35, side * 9.0 + 0.35])
 		# people
-		if spread:
-			await get_tree().process_frame
+		await _breathe(spread)
 		for k in (3 if Quality.now.people >= 0.75 else 1):
+			await _breathe(spread)
 			var ps := s0 + rng.randf_range(4.0, 76.0)
 			var x: float = side * rng.randf_range(9.6, 11.0)
 			var walking := rng.randf() < 0.7
