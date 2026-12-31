@@ -18,6 +18,9 @@ Pushing to `main` with a new `version` in `metadata.json` builds a signed APK an
 using the repository secrets `CARZ_KEYSTORE_BASE64`, `CARZ_KEYSTORE_PASSWORD`, `CARZ_KEY_ALIAS` and
 `CARZ_KEY_PASSWORD`. The build fails if they are missing. Other pushes build a debug APK.
 
+## Ads
+The Android build goes through Gradle with AdMob rewarded ads. See `docs/ADMOB_SETUP.md`.
+
 ## Generated assets
 `python3 tools/gen_textures.py game/assets/tex` and `python3 tools/gen_audio.py game/assets/audio`
 (numpy, Pillow, ffmpeg).
