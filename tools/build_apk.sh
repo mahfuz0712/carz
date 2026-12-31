@@ -2,7 +2,8 @@
 # Builds the Android APK with Godot.
 #   tools/build_apk.sh debug|release OUTPUT.apk
 # Needs: GODOT (editor binary), APKTOOL (apktool jar), ANDROID_HOME, JAVA_HOME, and Godot's export templates.
-# release also needs CARZ_KEYSTORE_FILE, CARZ_KEYSTORE_PASSWORD, CARZ_KEY_ALIAS, CARZ_KEY_PASSWORD.
+# The build goes through Gradle so that the AdMob SDK can be included (tools/setup_android.py).
+# release also needs ADMOB_APP_ID, ADMOB_REWARDED_PRODUCTION_ID and CARZ_KEYSTORE_FILE, CARZ_KEYSTORE_PASSWORD, CARZ_KEY_ALIAS, CARZ_KEY_PASSWORD.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 kind="$1"; out="$(realpath -m "$2")"
@@ -35,6 +36,14 @@ SETTINGS
 if [ -n "${EMULATOR:-}" ]; then
   sed -i "s|^architectures/x86_64=.*|architectures/x86_64=true|" game/export_presets.cfg
 fi
+# A debug build installs beside the released game, so testing it never touches the player's progress.
+if [ "$kind" = debug ]; then
+  cp game/export_presets.cfg "$work/presets"
+  sed -i 's|^package/unique_name=.*|package/unique_name="com.mux.carz.debug"|; s|^package/name=.*|package/name="Carz Debug"|' game/export_presets.cfg
+  trap 'cp "$work/presets" game/export_presets.cfg; rm -rf "$work"' EXIT
+fi
+templates="$HOME/.local/share/godot/export_templates/$("$GODOT" --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?\.[a-z0-9]+')"
+python3 tools/setup_android.py "$kind" "$templates"
 "$GODOT" --headless --path game --import
 mkdir -p "$(dirname "$out")"
 # Godot signs with the throwaway key; a release is then signed again with the real one below.

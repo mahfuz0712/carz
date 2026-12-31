@@ -110,6 +110,8 @@ func _ready() -> void:
 	ui.hud.visible = false
 	ui.action.connect(_on_action)
 	events = Events.new(self)
+	Ads.notice.connect(func(text: String): ui.toast(text, 3.0))
+	Ads.resolved.connect(_on_ad)
 	ui.map.main = self
 	_level = Save.level()
 	_setup_audio()
@@ -302,6 +304,8 @@ func paused_session() -> bool:
 
 func _show_menu() -> void:
 	_leave_garage()
+	_close_crash()
+	_screen = "menu"
 	driving = false
 	ui.hud.visible = false
 	_engine.stop()
@@ -316,6 +320,8 @@ func _show_pause() -> void:
 
 func _drive_on() -> void:
 	_leave_garage()
+	_close_crash()
+	_screen = ""
 	ui.close()
 	ui.hud.visible = true
 	driving = true
@@ -328,6 +334,7 @@ func start_session(new_mode: String, id: String, distance := 0.0, which := -1) -
 	if busy:
 		return
 	busy = true
+	_close_crash()
 	tilt.reset()
 	_leave_garage()
 	driving = false
@@ -424,6 +431,9 @@ func _on_action(name: String) -> void:
 	if busy:
 		return
 	var arg := name.get_slice(":", 1) if name.contains(":") else ""
+	if name in ["single", "races", "career", "multi", "settings"]:
+		_screen = ""
+		Ads.cancel()
 	match name.get_slice(":", 0):
 		"go":
 			# The road is the same for a while; only what lies ahead changes.
@@ -490,6 +500,10 @@ func _on_action(name: String) -> void:
 			_play_track(true)
 			Menus.sound(self)
 		"garage": _open_garage()
+		"ad_coins", "ad_continue":
+			Ads.request(name.trim_prefix("ad_"))
+			_refresh_ad_screen()
+		"ad_privacy": Ads.plugin.showPrivacyOptions()
 		"link": OS.shell_open(name.trim_prefix("link:"))
 		"pay": events.pay()
 		"refill", "tyres":
@@ -927,9 +941,60 @@ func _remote_cars(delta: float) -> void:
 	if race != null and not race.over:
 		ui.place_label.text = "%d / %d" % [ahead + 1, net.players.size()]
 
+## Which card with an ad button is open: "menu", "garage", "crash" or none.
+var _screen := ""
+var crashed := false
+var _crash_pending := false
+
+func _close_crash() -> void:
+	crashed = false
+	_crash_pending = false
+	Ads.cancel()
+
+## Redraws the card that holds the ad button, so it shows loading or ready.
+func _refresh_ad_screen() -> void:
+	if crashed:
+		Menus.crash(self)
+	elif garage != null:
+		Menus.garage(self)
+	elif _screen == "menu":
+		Menus.main_menu(self)
+
+func _on_ad(purpose: String, earned: bool) -> void:
+	if purpose == "continue" and earned and crashed:
+		_continue_drive()
+	else:
+		_refresh_ad_screen()
+
+## The drive stops at the crash until the player chooses.
+func _show_crash() -> void:
+	crashed = true
+	driving = false
+	live = false  # so that no other menu can resume it
+	_screen = "crash"
+	ui.hud.visible = false
+	_engine.stop()
+	Menus.crash(self)
+
+## Back on the road where the crash happened, with the way ahead cleared.
+func _continue_drive() -> void:
+	for i in range(traffic.size() - 1, -1, -1):
+		if absf(traffic[i].s - s) < 30.0:
+			traffic[i].node.queue_free()
+			traffic.remove_at(i)
+	x = 2.2
+	speed = 0.0
+	yaw = 0.0
+	steer = 0.0
+	_crash_wait = 3.0
+	_drive_on()
+
 func _bump(keep: float) -> void:
 	if _crash_wait <= 0.0:
 		bumps += 1
+		# A touch at walking pace is not a crash, and a shared race cannot stop for one player.
+		if driving and mode != "net" and speed > 4.0:
+			_crash_pending = true
 		speed *= keep
 		shake = 0.3
 		_crash_wait = 0.6
@@ -1092,6 +1157,10 @@ func _process(delta: float) -> void:
 		world.rebase(Vector2(here.x, here.z))
 		_place_car()
 	_camera(delta)
+	if _crash_pending:
+		_crash_pending = false
+		if driving and live:
+			_show_crash()
 	if ui.hud.visible:
 		var leg := route.leg_at(s)
 		ui.speed_label.text = "%d km/h" % int(speed * 3.6)

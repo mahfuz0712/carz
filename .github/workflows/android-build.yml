@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, admob ]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -66,7 +66,7 @@ jobs:
           packages: ''
 
       - name: Install SDK packages
-        run: sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+        run: sdkmanager "platform-tools" "build-tools;36.0.0" "build-tools;36.1.0" "platforms;android-36"
 
       - name: Cache Godot
         id: godot-cache
@@ -75,7 +75,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}
+          key: godot-gradle-${{ env.GODOT_VERSION }}
 
       - name: Download Godot and its Android templates
         if: steps.godot-cache.outputs.cache-hit != 'true'
@@ -85,7 +85,7 @@ jobs:
           curl -sSfL -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
           unzip -q /tmp/godot.zip -d ~/godot
           curl -sSfL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
-          unzip -q -j /tmp/templates.tpz templates/android_release.apk templates/android_debug.apk templates/version.txt \
+          unzip -q -j /tmp/templates.tpz templates/android_release.apk templates/android_debug.apk templates/android_source.zip templates/version.txt \
             -d ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
 
       - name: Download apktool
@@ -116,6 +116,8 @@ jobs:
 
       - name: Build APK
         env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_REWARDED_PRODUCTION_ID: ${{ secrets.ADMOB_REWARDED_PRODUCTION_ID }}
           SLUG: ${{ steps.meta.outputs.slug }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |

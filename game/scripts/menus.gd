@@ -19,6 +19,8 @@ static func main_menu(g) -> void:
 		[Lang.t("গ্যারেজ", "Garage"), "garage"],
 		[Lang.t("সেটিংস", "Settings"), "settings"],
 	])
+	if Ads.available():
+		rows.insert(rows.size() - 1, _ad_row())
 	if g.update_url != "":
 		rows.insert(0, [Lang.t("নতুন আপডেট %s নামাও", "Download update %s") % g.update_version, "update"])
 	rows.append([Lang.t("বের হও", "Exit"), "quit"])
@@ -79,8 +81,25 @@ static func multi(g) -> void:
 		rows.append(_back("net_close"))
 		g.ui.card(Lang.t("মাল্টিপ্লেয়ার", "Multiplayer"), rows, true, Lang.t("সবাই একই Wi-Fi বা হটস্পটে থাকবে", "Everyone on the same Wi-Fi or hotspot"), Lang.t("হোস্টের IP (ঐচ্ছিক)", "Host's IP (optional)"))
 
+static func _ad_row() -> Array:
+	var label := Lang.t("▶ বিজ্ঞাপন দেখুন +৫ কয়েন", "▶ Watch Ad +5 Coins")
+	if Ads.busy():
+		label = Lang.t("বিজ্ঞাপন লোড হচ্ছে…", "Loading advertisement...")
+	return [label, "ad_coins", not Ads.busy()]
+
+## After a crash: start over, or watch an ad and carry on from here.
+static func crash(g) -> void:
+	var rows := [[Lang.t("↻  আবার শুরু করো", "↻  Retry"), "restart"]]
+	if Ads.available():
+		var label := Lang.t("▶  বিজ্ঞাপন দেখে চালিয়ে যাও", "▶  Watch an ad to continue")
+		if Ads.busy():
+			label = Lang.t("বিজ্ঞাপন লোড হচ্ছে…", "Loading advertisement...")
+		rows.append([label, "ad_continue", not Ads.busy()])
+	rows.append([Lang.t("মূল মেনু", "Main menu"), "menu"])
+	g.ui.card(Lang.t("ধাক্কা লেগেছে!", "You crashed!"), rows, false)
+
 static func settings(g) -> void:
-	g.ui.card(Lang.t("সেটিংস", "Settings"), [
+	var rows := [
 		[Lang.t("গ্রাফিক্স  ▶", "Graphics  ▶"), "graphics"],
 		[Lang.t("সাউন্ড ও গান  ▶", "Sound and songs  ▶"), "sound"],
 		["ভাষা / Language:  " + Lang.t("বাংলা", "English"), "language"],
@@ -88,8 +107,11 @@ static func settings(g) -> void:
 		[Lang.t("নিজে থেকে গ্যাস:  ", "Auto throttle:  ") + _on_off("autoThrottle"), "set:autoThrottle"],
 		[Lang.t("আপডেট চেক করো", "Check for update"), "check"],
 		[Lang.t("ক্রেডিট ও লাইসেন্স", "Credits and licences"), "credits"],
-		_back(),
-	], true, Lang.t("ভার্সন ", "Version ") + str(ProjectSettings.get_setting("application/config/version", "")), "", true)
+	]
+	if Ads.available() and Ads.plugin.isPrivacyOptionsRequired():
+		rows.append([Lang.t("বিজ্ঞাপনের প্রাইভেসি অপশন", "Ad privacy options"), "ad_privacy"])
+	rows.append(_back())
+	g.ui.card(Lang.t("সেটিংস", "Settings"), rows, true, Lang.t("ভার্সন ", "Version ") + str(ProjectSettings.get_setting("application/config/version", "")), "", true)
 
 static func graphics(g) -> void:
 	g.ui.card(Lang.t("গ্রাফিক্স", "Graphics"), [
@@ -148,6 +170,8 @@ static func garage(g) -> void:
 		var price: String = "" if have else " — %d %s" % [next[2], Lang.t("কয়েন", "coins")]
 		rows.append([Lang.t("💡 হেডলাইট বদলাও: ", "💡 Headlights: ") + Lang.t.callv(next[1]) + price, "lights", have or coins >= next[2]])
 		rows.append([Lang.t("রং বদলাও", "Change paint"), "paint"])
+	if Ads.available():
+		rows.append(_ad_row())
 	rows.append(_back("garage_back"))
 	g.ui.card(c[1], rows, true,
 		Lang.t("স্পিড %d km/h  •  পিকআপ %d\nব্রেক %d  •  গ্রিপ %.1f  •  কয়েন %d", "Top %d km/h  •  Pickup %d\nBrake %d  •  Grip %.1f  •  Coins %d") % [int(c[2] * 2.7), c[3], c[4], c[5], Save.get_v("coins")])
