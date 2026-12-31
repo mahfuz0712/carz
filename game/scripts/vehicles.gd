@@ -286,6 +286,20 @@ static func _label(parent: Node3D, text: String, pos: Vector3, yaw: float, size:
 	l.visibility_range_end = 70.0
 	parent.add_child(l)
 
+## name, body, side band, roof, lettering — Dhaka city services in their usual kind of colours.
+const BUSES := [
+	["পিপিবী সিটি পরিবহন", "1f5fa8", "f4f1e6", "f4f1e6", "b3261e"],
+	["আজমেরী গ্লোরী", "e9e6da", "1c4f9c", "1c4f9c", "ffffff"],
+	["বলাকা সার্ভিস", "c0332b", "f4f1e6", "e9e6da", "a51e1e"],
+	["গাজীপুর পরিবহন", "2f7d46", "f1d65a", "e9e6da", "14432a"],
+	["এয়ারপোর্ট পরিবহন", "e8e8e4", "2a8fb5", "2a8fb5", "ffffff"],
+	["ভুঁইয়া পরিবহন", "7a2433", "e8d9b0", "e8d9b0", "5c1020"],
+	["মধুমতি পরিবহন", "d9822b", "f4f1e6", "f4f1e6", "7a3a05"],
+	["বসুমতী পরিবহন", "2b6f8f", "e9e6da", "c0332b", "0f3a52"],
+	["অভিজাত পরিবহন", "3b3f8c", "d9d9d4", "d9d9d4", "22265e"],
+	["রাজধানী পরিবহন", "1e7a6d", "f3c33b", "f4f1e6", "0c3d36"],
+]
+
 const KINDS := ["sedan", "sedan", "bus", "truck", "cng", "cng", "bike", "sedan", "bus", "rickshaw"]
 
 ## Traffic facing +Z. Returns {node, length, width}.
@@ -294,7 +308,7 @@ static func traffic(kind: String, variant: int) -> Dictionary:
 	var col := Color(colours[variant % colours.size()])
 	var root := Node3D.new()
 	var size := {"sedan": [4.4, 1.8], "bus": [10.0, 2.5], "truck": [7.4, 2.4], "cng": [2.7, 1.35], "bike": [2.0, 0.7], "rickshaw": [2.4, 1.2]}
-	var key := "%s%d" % [kind, variant % colours.size()]
+	var key := "%s%d" % [kind, variant % (BUSES.size() if kind == "bus" else colours.size())]
 	if not _cache.has(key):
 		var mb := MB.new()
 		var dark := Color("121417")
@@ -310,20 +324,52 @@ static func traffic(kind: String, variant: int) -> Dictionary:
 					mb.box("glow", Transform3D.IDENTITY, Vector3(x, 0.66, 2.17), Vector3(0.34, 0.12, 0.04), Color("fff3d0"))
 					mb.box("glow", Transform3D.IDENTITY, Vector3(x, 0.8, -2.2), Vector3(0.4, 0.12, 0.04), Color("b00000"))
 			"bus":
-				_loft(mb, "paint", [[-5.0, 1.15, 0.55, 2.95], [-4.75, 1.25, 0.45, 3.15], [4.5, 1.25, 0.45, 3.15], [4.85, 1.22, 0.45, 3.05], [5.0, 1.12, 0.6, 2.7]], col, 9.0, 24)
-				for x in [-1.262, 1.262]:
-					_side_quad(mb, "paint", x, -4.8, 4.8, 1.05, 1.45, Color("f4f0e4"))
+				var c: Array = BUSES[variant % BUSES.size()]
+				var body := Color(c[1])
+				var band := Color(c[2])
+				var roof := Color(c[3])
+				_loft(mb, "paint", [[-5.0, 1.15, 0.55, 2.95], [-4.75, 1.25, 0.45, 3.1], [4.5, 1.25, 0.45, 3.1], [4.82, 1.22, 0.45, 3.02], [5.0, 1.12, 0.6, 2.75]], body, 9.0, 24)
+				_loft(mb, "paint", [[-4.8, 1.05, 3.0, 3.18], [4.6, 1.05, 3.0, 3.18]], roof, 6.0, 16)
+				for side in [-1.0, 1.0]:
+					var x: float = side * 1.262
+					_side_quad(mb, "paint", x, -4.85, 4.85, 1.0, 1.55, band)
+					_side_quad(mb, "paint", x * 1.001, -4.85, 4.85, 1.55, 1.63, roof)
+					_side_quad(mb, "plain", x * 1.001, -4.85, 4.85, 0.5, 0.72, Color("3a3d40"))
+					# sliding windows in aluminium frames
 					for i in 8:
-						_side_quad(mb, "glass", x * 1.002, -4.5 + i * 1.12, -3.55 + i * 1.12, 1.75, 2.65, dark)
-				mb.box("glass", Transform3D.IDENTITY, Vector3(0, 2.05, 5.0), Vector3(2.1, 1.2, 0.05), dark)
+						var z := -4.6 + i * 1.12
+						_side_quad(mb, "metal", x * 1.002, z, z + 1.0, 1.74, 2.72, Color("c9ced2"))
+						_side_quad(mb, "glass", x * 1.004, z + 0.05, z + 0.48, 1.8, 2.66, dark)
+						_side_quad(mb, "glass", x * 1.004, z + 0.52, z + 0.95, 1.8, 2.66, dark)
+					# old scrapes and patched panels
+					for i in 4:
+						var z := -3.9 + i * 2.3 + (variant % 3) * 0.2
+						_side_quad(mb, "plain", x * 1.003, z, z + 0.7, 0.8 + 0.04 * i, 0.84 + 0.04 * i, Color("9a9c9e"))
+				# Left-hand traffic: the doors are on the left (+X).
+				for z in [3.55, -1.3]:
+					_side_quad(mb, "metal", 1.268, z, z + 0.9, 0.55, 2.74, Color("aeb4ba"))
+					_side_quad(mb, "paint", 1.272, z + 0.05, z + 0.85, 0.6, 1.55, band)
+					_side_quad(mb, "glass", 1.272, z + 0.07, z + 0.43, 1.62, 2.68, dark)
+					_side_quad(mb, "glass", 1.272, z + 0.47, z + 0.83, 1.62, 2.68, dark)
+					mb.beam("metal", Vector3(1.29, 1.0, z + 0.45), Vector3(1.29, 1.5, z + 0.45), 0.035, Color("e4e7ea"))
+				for x in [-0.55, 0.55]:
+					mb.box("glass", Transform3D.IDENTITY, Vector3(x, 2.0, 5.0), Vector3(1.02, 1.1, 0.05), dark)
+				mb.box("plain", Transform3D.IDENTITY, Vector3(0, 2.78, 5.0), Vector3(1.9, 0.34, 0.06), Color("f2efe4"))
 				mb.box("glass", Transform3D.IDENTITY, Vector3(0, 2.2, -5.0), Vector3(1.9, 0.8, 0.05), dark)
-				mb.box("plain", Transform3D.IDENTITY, Vector3(0, 0.6, 5.0), Vector3(2.3, 0.3, 0.12), dark)
+				for z in [5.04, -5.04]:
+					mb.box("metal", Transform3D.IDENTITY, Vector3(0, 0.62, z), Vector3(2.42, 0.22, 0.16), Color("5b6066"))
+				for i in 5:
+					mb.box("plain", Transform3D.IDENTITY, Vector3(0, 0.95 + i * 0.09, 5.01), Vector3(0.9, 0.035, 0.04), dark)
+				for x in [-1.32, 1.32]:
+					mb.beam("plain", Vector3(x * 0.93, 2.5, 4.9), Vector3(x * 1.1, 2.15, 5.2), 0.05, dark)
+					mb.box("plain", Transform3D.IDENTITY, Vector3(x * 1.1, 2.0, 5.2), Vector3(0.14, 0.34, 0.08), dark)
 				for x in [-0.85, 0.85]:
 					mb.box("glow", Transform3D.IDENTITY, Vector3(x, 0.95, 5.02), Vector3(0.3, 0.18, 0.05), Color("fff3d0"))
 					mb.box("glow", Transform3D.IDENTITY, Vector3(x, 1.0, -5.02), Vector3(0.22, 0.3, 0.05), Color("b00000"))
-				for x in [-1.05, 1.05]:
-					_wheel(mb, x, -3.3, 0.52, 0.34)
-					_wheel(mb, x, 3.4, 0.52, 0.34)
+				for side in [-1.0, 1.0]:
+					for z in [-3.0, 2.7]:
+						_side_quad(mb, "plain", side * 1.266, z - 0.66, z + 0.66, 0.46, 1.12, Color("0d0e10"))
+						_wheel(mb, side * 1.13, z, 0.52, 0.36)
 			"truck":
 				_loft(mb, "paint", [[1.7, 1.15, 0.8, 2.9], [3.2, 1.18, 0.75, 2.85], [3.55, 1.1, 0.8, 2.3], [3.7, 1.02, 0.85, 1.5]], col, 8.0, 24)
 				mb.box("glass", Transform3D.IDENTITY, Vector3(0, 2.25, 3.55), Vector3(1.95, 0.75, 0.08), dark)
@@ -379,9 +425,135 @@ static func traffic(kind: String, variant: int) -> Dictionary:
 	mi.visibility_range_end = 420.0
 	root.add_child(mi)
 	if kind == "bus":
-		var names := ["সোনার বাংলা পরিবহন", "মেঘনা এক্সপ্রেস", "পদ্মা লাইন", "সবুজ সাথী"]
+		var c: Array = BUSES[variant % BUSES.size()]
+		var ink := Color(c[4])
 		for side in [-1.0, 1.0]:
-			_label(root, names[variant % names.size()], Vector3(side * 1.29, 1.25, 0), side * PI / 2, 0.36, Color("b3261e"))
+			_label(root, c[0], Vector3(side * 1.29, 1.27, 0), side * PI / 2, 0.42, ink)
+		_label(root, c[0], Vector3(0, 2.78, 5.04), 0.0, 0.22, Color("1a1a1a"))
+		_label(root, c[0], Vector3(0, 1.35, -5.04), PI, 0.24, ink)
+		_label(root, "ঢাকা মেট্রো-ব ১%d-%d%d২%d" % [variant % 5, variant % 7 + 1, variant % 9, variant % 8], Vector3(0, 0.62, -5.14), PI, 0.13, Color.WHITE)
 	if kind == "truck":
 		_label(root, "মায়ের দোয়া", Vector3(0, 2.3, -3.63), PI, 0.4, Color("fff7d0"))
 	return {"node": root, "length": size[kind][0], "width": size[kind][1]}
+
+## A car of another body style, built to the same shape of answer as sports_car.
+## Each style: body sections, cabin sections, roof sections, half track, axles, wheel radius, driver's eye.
+const BODIES := {
+	"hatch": {"body": [[-1.75, 0.7, 0.45, 1.0], [-1.55, 0.83, 0.32, 1.06], [0.9, 0.83, 0.3, 0.98], [1.6, 0.8, 0.32, 0.84], [1.95, 0.66, 0.4, 0.7]],
+		"glass": [[-1.66, 0.72, 0.98, 1.1], [-1.45, 0.76, 0.96, 1.54], [0.35, 0.76, 0.94, 1.54], [1.15, 0.7, 0.92, 1.0]],
+		"roof": [[-1.48, 0.68, 1.46, 1.6], [0.35, 0.68, 1.46, 1.6]], "track": 0.75, "axle": [-1.2, 1.25], "tyre": 0.33, "eye": Vector3(0.0, 1.3, 0.1)},
+	"saloon": {"body": [[-2.25, 0.74, 0.45, 0.92], [-2.05, 0.87, 0.34, 1.0], [-1.2, 0.89, 0.3, 1.02], [0.9, 0.89, 0.3, 0.98], [1.9, 0.86, 0.32, 0.86], [2.25, 0.72, 0.4, 0.72]],
+		"glass": [[-1.5, 0.72, 0.96, 1.04], [-0.95, 0.76, 0.96, 1.46], [0.3, 0.76, 0.94, 1.46], [1.2, 0.7, 0.92, 1.0]],
+		"roof": [[-1.0, 0.68, 1.4, 1.52], [0.3, 0.68, 1.4, 1.52]], "track": 0.8, "axle": [-1.4, 1.45], "tyre": 0.34, "eye": Vector3(0.0, 1.24, 0.1)},
+	"suv": {"body": [[-2.2, 0.8, 0.55, 1.2], [-2.0, 0.95, 0.45, 1.25], [0.9, 0.95, 0.45, 1.2], [1.9, 0.92, 0.47, 1.08], [2.2, 0.8, 0.55, 0.92]],
+		"glass": [[-2.12, 0.86, 1.18, 1.3], [-1.95, 0.88, 1.16, 1.86], [0.45, 0.88, 1.14, 1.86], [1.15, 0.82, 1.12, 1.22]],
+		"roof": [[-2.0, 0.82, 1.8, 1.96], [0.45, 0.82, 1.8, 1.96]], "track": 0.86, "axle": [-1.4, 1.45], "tyre": 0.43, "eye": Vector3(0.0, 1.58, 0.25)},
+	"van": {"body": [[-2.35, 0.82, 0.45, 1.15], [-2.2, 0.93, 0.36, 1.2], [1.6, 0.93, 0.36, 1.18], [2.3, 0.86, 0.42, 1.0], [2.45, 0.74, 0.5, 0.85]],
+		"glass": [[-2.3, 0.86, 1.14, 1.9], [-2.2, 0.9, 1.14, 1.98], [1.45, 0.88, 1.14, 1.98], [2.2, 0.8, 1.04, 1.2]],
+		"roof": [[-2.28, 0.86, 1.88, 2.14], [1.45, 0.84, 1.88, 2.14]], "track": 0.83, "axle": [-1.55, 1.6], "tyre": 0.36, "eye": Vector3(0.0, 1.62, 1.0)},
+	"pickup": {"body": [[-0.15, 0.93, 0.5, 1.2], [1.1, 0.93, 0.48, 1.15], [2.15, 0.9, 0.5, 1.02], [2.4, 0.78, 0.58, 0.88]],
+		"glass": [[-0.1, 0.84, 1.12, 1.84], [0.9, 0.84, 1.1, 1.84], [1.5, 0.8, 1.08, 1.18]],
+		"roof": [[-0.15, 0.82, 1.78, 1.94], [0.92, 0.8, 1.78, 1.94]], "track": 0.86, "axle": [-1.6, 1.6], "tyre": 0.44, "eye": Vector3(0.0, 1.56, 0.55)},
+}
+
+static func player_car(spec: Array, paint: String) -> Dictionary:
+	var col := Color(paint if paint != "" else spec[7])
+	if spec.size() > 11:
+		return custom_car(spec[11], col, Color(spec[8]))
+	return sports_car(col, Color(spec[8]))
+
+static func custom_car(style: String, paint: Color, trim: Color) -> Dictionary:
+	var def: Dictionary = BODIES[style]
+	var dark := Color("121417")
+	var car := Node3D.new()
+	var mesh := func(mb: MB) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mb.mesh(_mats())
+		car.add_child(mi)
+		return mi
+	var mb := MB.new()
+	_loft(mb, "paint", def.body, paint, 5.0, 24)
+	var nose: Array = def.body.back()
+	var rear: Array = def.body.front()
+	var w: float = def.track
+	for x in [-1.0, 1.0]:
+		mb.box("glow", Transform3D.IDENTITY, Vector3(x * nose[1] * 0.68, (nose[2] + nose[3]) * 0.5 + 0.06, nose[0] + 0.01), Vector3(0.3, 0.12, 0.05), Color("fff3d0"))
+		# side mirrors and a rubbing strip
+		var front: float = def.glass.back()[0]
+		mb.box("paint", Transform3D.IDENTITY, Vector3(x * (w + 0.22), def.glass.back()[2] + 0.12, front - 0.1), Vector3(0.22, 0.14, 0.09), paint)
+		_side_quad(mb, "plain", x * (w + 0.165 if style in ["suv", "pickup", "van"] else w + 0.115), def.axle[0] + 0.55, def.axle[1] - 0.55, 0.5, 0.66, trim)
+		for z in def.axle:
+			mb.box("plain", Transform3D.IDENTITY, Vector3(x * (w + 0.02), def.tyre + def.tyre * 0.92, z), Vector3(0.32, 0.09, def.tyre * 2.2), trim)
+	mb.box("plain", Transform3D.IDENTITY, Vector3(0, nose[2] + 0.12, nose[0] + 0.02), Vector3(nose[1] * 0.8, 0.14, 0.04), dark)
+	mb.box("plain", Transform3D.IDENTITY, Vector3(0, def.body[0][2] + 0.08, def.body[0][0] - 0.02), Vector3(rear[1] * 1.8, 0.14, 0.1), dark)
+	if style == "pickup":
+		mb.box("plain", Transform3D.IDENTITY, Vector3(0, 0.62, -1.3), Vector3(1.8, 0.24, 2.3), dark)
+		for x in [-0.92, 0.92]:
+			mb.box("paint", Transform3D.IDENTITY, Vector3(x, 0.98, -1.3), Vector3(0.1, 0.55, 2.4), paint)
+		mb.box("paint", Transform3D.IDENTITY, Vector3(0, 0.98, -2.45), Vector3(1.9, 0.55, 0.1), paint)
+		rear = [-2.5, 0.93, 0.6, 1.2]
+	if style == "suv":
+		mb.box("plain", Transform3D.IDENTITY, Vector3(0, 1.05, -2.3), Vector3(0.7, 0.7, 0.2), dark)
+	mesh.call(mb)
+	var top := MB.new()
+	_loft(top, "glass", def.glass, dark, 6.0, 20)
+	_loft(top, "paint", def.roof, paint, 5.0, 20)
+	# window pillars, so the glass reads as windows
+	var last: Array = def.glass[def.glass.size() - 2]
+	for x in [-1.0, 1.0]:
+		var from: float = def.glass[1][0]
+		for i in 3:
+			var z := lerpf(from, last[0], i / 2.0)
+			top.beam("paint", Vector3(x * last[1] * 1.005, last[2], z), Vector3(x * last[1] * 0.985, last[3] - 0.04, z), 0.09, paint)
+		top.beam("metal", Vector3(x * last[1] * 1.02, last[2] + 0.03, def.glass[0][0]), Vector3(x * last[1] * 1.02, last[2] + 0.03, last[0] + 0.1), 0.035, Color("c4c8cc"))
+	var roof := [mesh.call(top)]
+	var tail := _std(Color(0.35, 0.01, 0.01), 0.15, 0.3)
+	tail.emission_enabled = true
+	tail.emission = Color(1, 0.03, 0.02)
+	tail.emission_energy_multiplier = 0.4
+	for x in [-1.0, 1.0]:
+		var lamp := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.24, 0.16, 0.05)
+		lamp.mesh = box
+		lamp.material_override = tail
+		lamp.position = Vector3(x * rear[1] * 0.72, rear[3] - 0.14, rear[0] - 0.02)
+		car.add_child(lamp)
+	_label(car, "ঢাকা মেট্রো\nগ ১৭-২৬০৪", Vector3(0, rear[2] + 0.2, rear[0] - 0.08), PI, 0.1, Color.WHITE)
+	# what the driver sees from inside
+	var eye: Vector3 = def.eye
+	var dash := MB.new()
+	dash.box("plain", Transform3D.IDENTITY, Vector3(0, eye.y - 0.42, eye.z + 0.72), Vector3(w * 2.0, 0.16, 0.3), Color("26282c"))
+	mesh.call(dash)
+	var wheel := MeshInstance3D.new()
+	wheel.name = "InteriorSteeringWheel"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.15
+	torus.outer_radius = 0.19
+	wheel.mesh = torus
+	wheel.material_override = _std(dark, 0.6, 0.0)
+	wheel.position = Vector3(-0.34, eye.y - 0.5, eye.z + 0.62)
+	wheel.rotation.x = -PI * 0.38
+	car.add_child(wheel)
+	var wheels := []
+	var front := []
+	for z in [def.axle[1], def.axle[0]]:
+		for x in [w, -w]:
+			var turn := Node3D.new()
+			turn.position = Vector3(x, def.tyre, z)
+			car.add_child(turn)
+			var spin := Node3D.new()
+			turn.add_child(spin)
+			var tyre := MB.new()
+			var across := Transform3D(Basis(Vector3(0, 0, 1), PI / 2), Vector3(0.13, 0, 0))
+			tyre.cylinder("plain", across, Vector3.ZERO, def.tyre, 0.26, Color("161616"), 18)
+			tyre.cylinder("metal", across, Vector3(0, -0.01, 0), def.tyre * 0.58, 0.28, Color("b9bcc0"), 10)
+			for k in 4:
+				tyre.box("plain", Transform3D(Basis(Vector3.RIGHT, k * PI / 4), Vector3.ZERO), Vector3(signf(x) * 0.15, 0, 0), Vector3(0.02, def.tyre * 1.05, 0.06), Color("4a4e53"))
+			var mi := MeshInstance3D.new()
+			mi.mesh = tyre.mesh(_mats())
+			spin.add_child(mi)
+			wheels.append(spin)
+			if z > 0.0:
+				front.append(turn)
+	return {"node": car, "wheels": wheels, "front": front, "tail": tail, "roof": roof, "eye": eye}

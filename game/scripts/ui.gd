@@ -19,6 +19,7 @@ var toast_label: Label
 var nitro_bar: ProgressBar
 var _toast_until := 0.0
 var fps_label: Label
+var map: MiniMap
 var big_label: Label
 var place_label: Label
 var field: LineEdit
@@ -92,11 +93,11 @@ func _pad(name: String, text: String, preset: Control.LayoutPreset, pos: Vector2
 func _build_hud() -> void:
 	_pad("left", "◀", Control.PRESET_BOTTOM_LEFT, Vector2(30, -170), Vector2(140, 140))
 	_pad("right", "▶", Control.PRESET_BOTTOM_LEFT, Vector2(195, -170), Vector2(140, 140))
-	_pad("gas", "গ্যাস", Control.PRESET_BOTTOM_RIGHT, Vector2(-170, -180), Vector2(140, 150))
-	_pad("brake", "ব্রেক", Control.PRESET_BOTTOM_RIGHT, Vector2(-320, -150), Vector2(130, 120))
-	_pad("nitro", "N₂O", Control.PRESET_BOTTOM_RIGHT, Vector2(-165, -315), Vector2(120, 110))
-	_pad("horn", "হর্ন", Control.PRESET_BOTTOM_LEFT, Vector2(40, -290), Vector2(110, 95))
-	_pad("camera", "ক্যামেরা", Control.PRESET_TOP_RIGHT, Vector2(-270, 20), Vector2(150, 62), false)
+	_pad("gas", "", Control.PRESET_BOTTOM_RIGHT, Vector2(-170, -180), Vector2(140, 150))
+	_pad("brake", "", Control.PRESET_BOTTOM_RIGHT, Vector2(-320, -150), Vector2(130, 120))
+	_pad("nitro", "", Control.PRESET_BOTTOM_RIGHT, Vector2(-165, -315), Vector2(120, 110))
+	_pad("horn", "", Control.PRESET_TOP_LEFT, Vector2(28, 128), Vector2(96, 82))
+	_pad("camera", "", Control.PRESET_TOP_RIGHT, Vector2(-215, 20), Vector2(96, 62), false)
 	_pad("pause", "II", Control.PRESET_TOP_RIGHT, Vector2(-105, 20), Vector2(80, 62), false)
 	speed_label = _label(hud, 52, Control.PRESET_CENTER_BOTTOM, Vector2(-150, -112), Vector2(300, 70))
 	nitro_bar = ProgressBar.new()
@@ -112,17 +113,21 @@ func _build_hud() -> void:
 	hud.add_child(trip_bar)
 	info_label = _label(hud, 25, Control.PRESET_TOP_LEFT, Vector2(28, 16), Vector2(320, 80), HORIZONTAL_ALIGNMENT_LEFT)
 	toast_label = _label(root, 40, Control.PRESET_CENTER_TOP, Vector2(-500, 100), Vector2(1000, 120))
-	_pad("song", "♫", Control.PRESET_TOP_RIGHT, Vector2(-370, 20), Vector2(85, 62), false)
+	_pad("song", "♫", Control.PRESET_TOP_RIGHT, Vector2(-310, 20), Vector2(85, 62), false)
+	for n in ["gas", "brake", "nitro", "horn", "camera"]:
+		pads[n].add_child(HudIcon.new(n))
+	map = MiniMap.new()
+	_place(map, Control.PRESET_TOP_LEFT, Vector2(28, 220), Vector2(178, 178))
+	hud.add_child(map)
+	_pad("pay", "", Control.PRESET_CENTER, Vector2(-160, 20), Vector2(320, 90), false)
+	pads.pay.visible = false
 	fps_label = _label(hud, 20, Control.PRESET_TOP_LEFT, Vector2(28, 96), Vector2(200, 30), HORIZONTAL_ALIGNMENT_LEFT)
 	place_label = _label(hud, 34, Control.PRESET_TOP_RIGHT, Vector2(-380, 96), Vector2(350, 90), HORIZONTAL_ALIGNMENT_RIGHT)
 	big_label = _label(hud, 130, Control.PRESET_CENTER, Vector2(-400, -170), Vector2(800, 200))
 
 ## Puts the HUD buttons in the chosen language.
 func relabel() -> void:
-	pads.gas.text = Lang.t("গ্যাস", "GAS")
-	pads.brake.text = Lang.t("ব্রেক", "BRAKE")
-	pads.horn.text = Lang.t("হর্ন", "HORN")
-	pads.camera.text = Lang.t("ক্যামেরা", "CAMERA")
+	pass
 
 func toast(text: String, seconds := 3.0) -> void:
 	toast_label.text = text
@@ -146,8 +151,8 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			touches[event.index] = event.position
 			if hud.visible and panel == null:
-				for n in ["camera", "pause", "horn", "song"]:
-					if pads[n].get_global_rect().has_point(event.position):
+				for n in ["camera", "pause", "horn", "song", "pay"]:
+					if pads[n].visible and pads[n].get_global_rect().has_point(event.position):
 						action.emit(n)
 		else:
 			touches.erase(event.index)

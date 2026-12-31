@@ -109,6 +109,8 @@ func _ready() -> void:
 	add_child(ui)
 	ui.hud.visible = false
 	ui.action.connect(_on_action)
+	events = Events.new(self)
+	ui.map.main = self
 	_level = Save.level()
 	_setup_audio()
 	_load_car(Save.get_v("car"))
@@ -257,7 +259,7 @@ func _load_car(id: String) -> void:
 	car_node = Node3D.new()
 	add_child(car_node)
 	var paint: String = Save.get_v("paints").get(id, "")
-	car = Vehicles.sports_car(Color(paint if paint != "" else spec[7]), Color(spec[8]))
+	car = Vehicles.player_car(spec, paint)
 	car_node.add_child(car.node)
 	wheels_at = []
 	for n in car.node.find_children("InteriorSteeringWheel*", "Node3D", true, false):
@@ -271,7 +273,11 @@ func _load_car(id: String) -> void:
 		l.spot_angle = 28.0
 		l.light_energy = 7.0
 		l.light_color = Color(1.0, 0.95, 0.85)
-		l.visible = Save.get_v("time") == "NIGHT"
+		l.visible = Save.get_v("time") == "NIGHT" or garage != null
+		var beam: Array = Data.light(Save.get_v("lights").get(id, "std"))
+		l.light_color = Color(beam[3])
+		l.light_energy = beam[4]
+		l.spot_range = beam[5]
 		car_node.add_child(l)
 		lamps.append(l)
 	cabin = OmniLight3D.new()
@@ -364,6 +370,7 @@ func start_session(new_mode: String, id: String, distance := 0.0, which := -1) -
 		race.setup(self, s, distance, spec[2] * 0.74, _rng)
 		if mode == "net" or (mode == "career" and Career.MISSIONS[which].type != "race"):
 			race.clear()
+	events.reset()
 	_place_car()
 	loading.queue_free()
 	busy = false
@@ -392,6 +399,7 @@ func _open_garage() -> void:
 	garage.position = Vector3(0, -400, 0)
 	add_child(garage)
 	_show_the_world(false)
+	_load_car(Data.CARS[garage_index][0])
 	Menus.garage(self)
 
 func _leave_garage() -> void:
@@ -482,6 +490,36 @@ func _on_action(name: String) -> void:
 			_play_track(true)
 			Menus.sound(self)
 		"garage": _open_garage()
+		"link": OS.shell_open(name.trim_prefix("link:"))
+		"pay": events.pay()
+		"refill", "tyres":
+			var id: String = Data.CARS[garage_index][0]
+			var kind: String = "fuel" if name == "refill" else "tyres"
+			var cost: int = Data.refill_cost(Save.wear(kind, id)) if name == "refill" else Data.TYRES
+			if Save.get_v("coins") >= cost:
+				Save.set_v("coins", Save.get_v("coins") - cost)
+				Save.set_wear(kind, id, 1.0)
+				Save.flush()
+				ui.toast(Lang.t("পেট্রোল ভরা হলো", "Tank filled") if name == "refill" else Lang.t("নতুন টায়ার লাগানো হলো", "New tyres on"), 2.0)
+			Menus.garage(self)
+		"lights":
+			var id: String = Data.CARS[garage_index][0]
+			var next: Array = Data.next_light(Save.get_v("lights").get(id, "std"))
+			var bought: Dictionary = Save.get_v("lights_owned").duplicate(true)
+			var mine: Array = bought.get(id, [])
+			if next[0] != "std" and not mine.has(next[0]):
+				if Save.get_v("coins") < next[2]:
+					return
+				Save.set_v("coins", Save.get_v("coins") - next[2])
+				mine.append(next[0])
+				bought[id] = mine
+				Save.set_v("lights_owned", bought)
+			var on: Dictionary = Save.get_v("lights").duplicate()
+			on[id] = next[0]
+			Save.set_v("lights", on)
+			Save.flush()
+			_load_car(id)
+			Menus.garage(self)
 		"car_next", "car_prev":
 			garage_index = posmod(garage_index + (1 if name == "car_next" else -1), Data.CARS.size())
 			_load_car(Data.CARS[garage_index][0])
@@ -655,6 +693,9 @@ func _read_controls() -> Dictionary:
 	ui.pads.right.visible = mode == "BUTTONS"
 	return {"turn": turn, "gas": gas or bool(Save.get_v("autoThrottle")), "brake": brake, "boost": boost}
 
+var events: Events
+var _care_wait := 0.0
+
 func _drive(delta: float) -> void:
 	var c := _read_controls()
 	if race != null and race.count > 0.0:
@@ -665,6 +706,21 @@ func _drive(delta: float) -> void:
 	var racing := mode == "net" or (race != null and not race.rivals.is_empty())
 	var boosting: bool = c.boost and nitro > 0.02 and not c.brake
 	var top: float = spec[2] * 0.74 * (spec[6] if boosting else 1.0)
+	var id: String = spec[0]
+	var fuel := Save.wear("fuel", id)
+	var tyres := Save.wear("tyres", id)
+	if not racing:
+		# A full tank lasts about twelve minutes of driving, a set of tyres about twenty five.
+		if speed > 3.0:
+			Save.set_wear("fuel", id, fuel - delta / (720.0 if not boosting else 360.0))
+			Save.set_wear("tyres", id, tyres - delta / 1500.0)
+		if fuel <= 0.0:
+			boosting = false
+			top = minf(top, 12.0)
+		_care_wait -= delta
+		if _care_wait <= 0.0 and (fuel < 0.15 or tyres < 0.2):
+			_care_wait = 45.0
+			ui.toast(Lang.t("তেল কম! গ্যারেজে গিয়ে পেট্রোল ভরো", "Low fuel! Refill in the garage") if fuel < 0.15 else Lang.t("টায়ার ক্ষয়ে গেছে! গ্যারেজে বদলাও", "Worn tyres! Change them in the garage"), 4.0)
 	var off_road := absf(x) > 8.2
 	if off_road:
 		top = minf(top, 30.0 + spec[5])
@@ -691,9 +747,13 @@ func _drive(delta: float) -> void:
 	else:
 		speed = move_toward(speed, 0.0, 5.0 * delta)
 	nitro = clampf(nitro + (-0.28 if boosting else 0.05) * delta, 0.0, 1.0)
-	steer = move_toward(steer, c.turn, 4.5 * delta)
+	# A car standing still does not turn, however the phone is held.
+	var rolling := clampf(speed / 6.0, 0.0, 1.0)
+	steer = move_toward(steer, c.turn * rolling, 4.5 * delta)
 	var reach: float = lerpf(0.34, 0.15, clampf(speed / 60.0, 0.0, 1.0)) * (spec[5] / 12.0)
-	yaw = lerpf(yaw, steer * reach, 1.0 - exp(-7.0 * delta))
+	if not racing and tyres < 0.2:
+		reach *= 0.75
+	yaw = lerpf(yaw, steer * reach, 1.0 - exp(-7.0 * delta * rolling))
 	s += speed * cos(yaw) * delta
 	x += speed * sin(yaw) * delta * minf(1.0, speed / 4.0 + 0.2)
 	var limit := 11.3 if route.city_at(s) != "" else 30.0
@@ -938,7 +998,11 @@ func _traffic(delta: float) -> void:
 		var mine: float = (s - t.s) * t.dir
 		if t.dir > 0.0 and absf(x - t.x) < 1.8 and mine > 0.0 and mine < t.len + 6.0:
 			goal = minf(goal, speed)
-		t.now = move_toward(t.now, goal, 9.0 * delta) if driving else 0.0
+		if events.blocking():
+			var short: float = (events.at - t.s) * t.dir
+			if short > 0.0 and short < t.len + 9.0:
+				goal = 0.0
+		t.now = move_toward(t.now, goal, (40.0 if goal == 0.0 else 9.0) * delta) if driving else 0.0
 		t.s += t.now * t.dir * delta
 		t.node.transform = route.frame(t.s, t.x)
 		if t.dir < 0.0:
@@ -985,7 +1049,8 @@ func _camera(delta: float) -> void:
 		1:
 			camera.near = 0.05
 			camera.fov = 70.0
-			camera.look_at_from_position(t * (Vector3(0, 1.1, 0.12) + jolt * 0.2), t * Vector3(0, 0.55, 4.0))
+			var eye: Vector3 = car.get("eye", Vector3(0, 1.1, 0.12))
+			camera.look_at_from_position(t * (eye + jolt * 0.2), t * Vector3(0, eye.y - 0.55, eye.z + 3.9))
 		2:
 			camera.fov = 72.0 + fast * 8.0
 			camera.look_at_from_position(t * (Vector3(0, 1.25, 1.2) + jolt), t * Vector3(0, 0.8, 12.0))
@@ -1018,6 +1083,7 @@ func _process(delta: float) -> void:
 		_people_wait = 0.25
 		People.tick(get_tree(), camera)
 	_traffic(delta)
+	events.update(delta, mode == "single" and race == null)
 	_animate(delta)
 	if mode == "net" and live or mode == "net" and net.connected and race != null:
 		_remote_cars(delta)
@@ -1047,3 +1113,4 @@ func _process(delta: float) -> void:
 		ui.fps_label.text = "FPS %d" % Engine.get_frames_per_second() if Save.get_v("showFps") else ""
 		ui.trip_bar.value = part
 		ui.info_label.text = Lang.t("লেভেল %d\nকয়েন %d", "Level %d\nCoins %d") % [Save.level(), Save.get_v("coins")]
+		ui.info_label.text += Lang.t("  •  তেল %d%%", "  •  Fuel %d%%") % roundi(Save.wear("fuel", spec[0]) * 100.0)

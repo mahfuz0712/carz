@@ -339,8 +339,8 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 			node.add_child(r)
 			data.solids.append([rs - 1.2, rs + 1.2, side * 7.1 - 0.6, side * 7.1 + 0.6])
 	if side_police(i):
-		Landmarks.police(node, _side(9.6, s0 + 44.0), rng)
-		data.police.append([s0 + 44.0, 9.6])
+		Landmarks.police(node, _side(8.7, s0 + 44.0), rng)
+		data.police.append([s0 + 44.0, 8.7])
 	if city == "dhaka" and (route.real.is_empty() or (s0 < 500.0 and route.real.en.begins_with("Farmgate"))):
 		_metro(data, mb, s0, s1, i)
 	if biome == "hill":
@@ -349,7 +349,7 @@ func _city(data: Dictionary, mb: MB, s0: float, s1: float, city: String, rng: Ra
 		Scenery.crane(mb, _side(-75.0, s0 + 40.0))
 
 func side_police(i: int) -> bool:
-	return posmod(i, 9) == 3
+	return posmod(i, 5) == 3
 
 func _metro(data: Dictionary, mb: MB, s0: float, s1: float, i: int) -> void:
 	for k in 2:

@@ -6,6 +6,7 @@ const DEFAULTS := {
 	"coins": 0, "driving": 0.0, "owned": ["vector"], "unlocked": 1, "car": "vector", "arrivals": 0, "visited": ["dhaka"],
 	"city": "dhaka", "language": "bn", "time": "DAY", "music": true, "effects": true, "autoThrottle": true, "controls": "BUTTONS", "tilt": 1.0,
 	"track": 0, "batterySaver": false, "camera": 0, "quality": "high", "fps": 60, "showFps": false, "career": 0, "paints": {},
+	"fuel": {}, "tyres": {}, "lights": {}, "lights_owned": {},
 }
 var values := {}
 var _dirty := false
@@ -67,6 +68,15 @@ func get_v(key: String):
 func set_v(key: String, v) -> void:
 	values[key] = v
 	_dirty = true
+
+## Fuel or tyre life left in a car, 0..1.
+func wear(kind: String, car: String) -> float:
+	return values[kind].get(car, 1.0)
+
+func set_wear(kind: String, car: String, v: float) -> void:
+	var all: Dictionary = values[kind].duplicate()
+	all[car] = clampf(v, 0.0, 1.0)
+	set_v(kind, all)
 
 func level() -> int:
 	return maxi(int(values.unlocked), 1 + int(values.arrivals) + int(float(values.driving) / 300.0))

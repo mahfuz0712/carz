@@ -5,12 +5,17 @@ class_name Data
 const CARS := [
 	["vector", "VECTOR", 72, 17, 34, 12.0, 1.20, "1565c0", "101418", 0, 1],
 	["kite", "KITE RS", 73, 19, 33, 12.6, 1.20, "b71c1c", "141414", 5, 2],
+	["shalik", "SHALIK", 70, 17, 34, 12.2, 1.18, "2a9d8f", "1b1b1b", 8, 2, "hatch"],
 	["brute", "BRUTE V8", 76, 18, 30, 10.4, 1.24, "d96a00", "141414", 10, 3],
 	["mule", "MULE 4X4", 74, 17, 40, 11.0, 1.26, "2e6b34", "c8c8c8", 15, 4],
+	["doel", "DOEL DELUXE", 74, 18, 34, 11.8, 1.20, "e8e6df", "2b2b2b", 18, 4, "saloon"],
 	["retro", "DELTA 85", 77, 19, 33, 11.6, 1.20, "00838f", "d35b32", 20, 6],
+	["meghna", "MEGHNA VAN", 71, 16, 34, 10.8, 1.18, "f2f2ee", "33373d", 25, 5, "van"],
 	["bolt", "BOLT", 78, 22, 32, 11.4, 1.20, "283593", "e0b400", 30, 7],
 	["ronin", "RONIN GT", 80, 19, 35, 12.2, 1.22, "5e1a78", "1a1a1a", 40, 9],
+	["padma", "PADMA 4WD", 79, 20, 38, 11.2, 1.24, "20242a", "8d9299", 45, 8, "suv"],
 	["warden", "WARDEN", 82, 20, 34, 11.0, 1.25, "1c252a", "a32a28", 50, 11],
+	["bagh", "BAGH PICKUP", 78, 20, 38, 11.0, 1.26, "a3271f", "1d1d1d", 55, 10, "pickup"],
 	["viper", "SABLE S", 83, 22, 36, 12.6, 1.20, "e8b800", "151515", 65, 13],
 	["atlas", "ATLAS HD", 81, 20, 44, 11.4, 1.30, "6d4c41", "b08a58", 80, 14],
 	["phantom", "PHANTOM", 86, 20, 34, 11.6, 1.20, "dfe3e6", "0d3b73", 100, 16],
@@ -83,3 +88,25 @@ static func bn_number(n: int) -> String:
 	for ch in str(n):
 		out += "০১২৩৪৫৬৭৮৯"[int(ch)] if ch >= "0" and ch <= "9" else ch
 	return out
+
+const TYRES := 5
+## id, [bn, en], price, colour, energy, reach
+const LIGHTS := [
+	["std", ["সাধারণ", "Standard"], 0, "fff2d9", 7.0, 55.0],
+	["led", ["সাদা LED", "White LED"], 6, "f2f7ff", 11.0, 75.0],
+	["fog", ["হলুদ ফগ", "Yellow fog"], 5, "ffc940", 9.0, 45.0],
+	["xenon", ["নীল জেনন", "Blue xenon"], 8, "a9d4ff", 10.0, 70.0],
+]
+
+## Coins to fill the tank from `fuel` (0..1): three for an empty one.
+static func refill_cost(fuel: float) -> int:
+	return maxi(1, ceili((1.0 - fuel) * 3.0))
+
+static func light(id: String) -> Array:
+	for l in LIGHTS:
+		if l[0] == id:
+			return l
+	return LIGHTS[0]
+
+static func next_light(id: String) -> Array:
+	return LIGHTS[(LIGHTS.find(light(id)) + 1) % LIGHTS.size()]

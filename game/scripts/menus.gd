@@ -113,9 +113,12 @@ static func sound(g) -> void:
 	g.ui.card(Lang.t("সাউন্ড", "Sound"), rows, true, Lang.t("MP3, OGG বা WAV — যেমন তোমার প্রিয় বাংলা গান", "MP3, OGG or WAV — your favourite songs"), "", true)
 
 static func credits(g) -> void:
-	g.ui.card(Lang.t("ক্রেডিট", "Credits"), [_back("settings")], false,
-		Lang.t("গেমটি বানিয়েছেন\n", "A game by\n") + "Mohammad Mahfuz Rahman\n\n" +
-		"Car model: \"Car Concept\" by Eric Chadwick, DGG, CC BY 4.0 (changed)\nPeople: Microsoft Rocketbox, MIT\nFont: Hind Siliguri, OFL • Engine: Godot, MIT\nRoute facts: Wikipedia and news reports; bends are approximate. Not affiliated with the places shown.", "", true)
+	g.ui.card(Lang.t("ক্রেডিট", "Credits"), [
+		["GitHub: mahfuz0712", "link:https://github.com/mahfuz0712"],
+		["Facebook: mahfuzrahman0712", "link:https://www.facebook.com/mahfuzrahman0712"],
+		_back("settings")], false,
+		Lang.t("গেমটি বানিয়েছেন\n", "A game by\n") + "Mohammad Mahfuz Rahman\n" +
+		"Car Concept: Eric Chadwick, DGG (CC BY 4.0, changed)\nMicrosoft Rocketbox (MIT) • Hind Siliguri (OFL) • Godot (MIT)\nRoutes: Wikipedia, news; approximate. Not affiliated.", "", true)
 
 static func garage(g) -> void:
 	var c: Array = Data.CARS[g.garage_index]
@@ -132,9 +135,22 @@ static func garage(g) -> void:
 		else:
 			label = Lang.t("কিনো — %d কয়েন", "Buy — %d coins") % c[9]
 			ok = Save.get_v("coins") >= c[9]
-	g.ui.card(c[1], [[label, "buy", ok], [Lang.t("পরের গাড়ি  ▶", "Next car  ▶"), "car_next"], [Lang.t("◀  আগের গাড়ি", "◀  Previous car"), "car_prev"],
-		[Lang.t("রং বদলাও", "Change paint"), "paint", owned], _back("garage_back")], true,
-		Lang.t("স্পিড %d km/h  •  পিকআপ %d\nব্রেক %d  •  গ্রিপ %.1f  •  কয়েন %d\nগাড়ি ঘোরাতে ডানে-বামে টানো", "Top %d km/h  •  Pickup %d\nBrake %d  •  Grip %.1f  •  Coins %d\nDrag to turn the car") % [int(c[2] * 2.7), c[3], c[4], c[5], Save.get_v("coins")])
+	var rows := [[label, "buy", ok], [Lang.t("পরের গাড়ি  ▶", "Next car  ▶"), "car_next"], [Lang.t("◀  আগের গাড়ি", "◀  Previous car"), "car_prev"]]
+	if owned:
+		var coins: int = Save.get_v("coins")
+		var fuel := Save.wear("fuel", c[0])
+		var tyres := Save.wear("tyres", c[0])
+		rows.append([Lang.t("⛽ পেট্রোল ভরো (আছে %d%%) — %d কয়েন", "⛽ Refill petrol (%d%% left) — %d coins") % [roundi(fuel * 100.0), Data.refill_cost(fuel)], "refill", fuel < 0.99 and coins >= Data.refill_cost(fuel)])
+		rows.append([Lang.t("🛞 টায়ার বদলাও (আছে %d%%) — %d কয়েন", "🛞 New tyres (%d%% left) — %d coins") % [roundi(tyres * 100.0), Data.TYRES], "tyres", tyres < 0.9 and coins >= Data.TYRES])
+		var on: String = Save.get_v("lights").get(c[0], "std")
+		var next: Array = Data.next_light(on)
+		var have: bool = next[0] == "std" or Save.get_v("lights_owned").get(c[0], []).has(next[0])
+		var price: String = "" if have else " — %d %s" % [next[2], Lang.t("কয়েন", "coins")]
+		rows.append([Lang.t("💡 হেডলাইট বদলাও: ", "💡 Headlights: ") + Lang.t.callv(next[1]) + price, "lights", have or coins >= next[2]])
+		rows.append([Lang.t("রং বদলাও", "Change paint"), "paint"])
+	rows.append(_back("garage_back"))
+	g.ui.card(c[1], rows, true,
+		Lang.t("স্পিড %d km/h  •  পিকআপ %d\nব্রেক %d  •  গ্রিপ %.1f  •  কয়েন %d", "Top %d km/h  •  Pickup %d\nBrake %d  •  Grip %.1f  •  Coins %d") % [int(c[2] * 2.7), c[3], c[4], c[5], Save.get_v("coins")])
 
 static func pause(g) -> void:
 	var rows := [[Lang.t("▶  চালিয়ে যাও", "▶  Resume"), "resume"]]
