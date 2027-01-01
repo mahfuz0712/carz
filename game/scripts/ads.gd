@@ -10,6 +10,7 @@ var _loaded := false
 var _showing := false
 var _earned := false
 var _wait := 0.0
+var last_event := "none"  # for the crash report
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -69,6 +70,7 @@ func _fail() -> void:
 		resolved.emit(what, false)
 
 func _on_event(name: String) -> void:
+	last_event = name
 	match name:
 		"loaded":
 			_loaded = true

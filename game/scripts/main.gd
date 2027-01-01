@@ -118,7 +118,10 @@ func _ready() -> void:
 	_load_car(Save.get_v("car"))
 	_apply_settings()
 	await loading.step(0.95, Lang.t("প্রস্তুত", "Ready"))
+	Report.load_last(Ads.plugin)
 	_show_menu()
+	if Report.text != "":
+		Menus.report(self)
 	add_child(_http)
 	_http.request_completed.connect(_on_release)
 	_http.request(LATEST, ["User-Agent: Carz", "Accept: application/vnd.github+json"])
@@ -435,6 +438,9 @@ func _on_action(name: String) -> void:
 		_screen = ""
 		Ads.cancel()
 	match name.get_slice(":", 0):
+		"copy_report":
+			DisplayServer.clipboard_set(Report.text)
+			ui.toast(Lang.t("কপি হয়েছে", "Copied"), 3.0)
 		"go":
 			# The road is the same for a while; only what lies ahead changes.
 			next_city = arg
@@ -1126,9 +1132,15 @@ func _camera(delta: float) -> void:
 			camera.fov = 62.0 + fast * 13.0
 			camera.look_at_from_position(frame.origin + Vector3(0, high, 0) + jolt, route.at(s + 7.0, x * 0.92, 0.7))
 
+var _note_wait := 0.0
+
 func _process(delta: float) -> void:
 	if not started or busy:
 		return
+	_note_wait -= delta
+	if _note_wait <= 0.0:
+		_note_wait = 3.0
+		Report.note(self)
 	delta = minf(delta, 0.05)
 	if garage != null:
 		garage.update(delta, car_node, camera)

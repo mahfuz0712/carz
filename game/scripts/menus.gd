@@ -98,6 +98,12 @@ static func crash(g) -> void:
 	rows.append([Lang.t("মূল মেনু", "Main menu"), "menu"])
 	g.ui.card(Lang.t("ধাক্কা লেগেছে!", "You crashed!"), rows, false)
 
+static func report(g) -> void:
+	g.ui.card(Lang.t("গেম হঠাৎ বন্ধ হয়েছিল", "The game closed unexpectedly"), [
+		[Lang.t("রিপোর্ট কপি করো", "Copy the report"), "copy_report"],
+		_back(),
+	], false, Lang.t("রিপোর্ট কপি করে ডেভেলপারকে পাঠাও", "Copy the report and send it to the developer"))
+
 static func settings(g) -> void:
 	var rows := [
 		[Lang.t("গ্রাফিক্স  ▶", "Graphics  ▶"), "graphics"],

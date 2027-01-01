@@ -1,6 +1,10 @@
 package com.mux.carz.ads;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -21,8 +25,14 @@ import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.SignalInfo;
 import org.godotengine.godot.plugin.UsedByGodot;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Rewarded ads for Carz: consent first, then the SDK, then one ad at a time.
@@ -55,6 +65,57 @@ public class CarzAds extends GodotPlugin {
 
     private void send(String event) {
         emitSignal("ad_event", event);
+    }
+
+    /**
+     * Why Android last ended the game, if it was not on purpose: "time|text", or "".
+     * Android keeps this itself (Android 11 and later); nothing is sent anywhere.
+     */
+    @UsedByGodot
+    public String lastExit() {
+        Activity activity = getActivity();
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "";
+        ActivityManager manager = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
+        for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(activity.getPackageName(), 0, 8)) {
+            if (!activity.getPackageName().equals(info.getProcessName())) continue;
+            int reason = info.getReason();
+            boolean failed = reason == ApplicationExitInfo.REASON_CRASH
+                    || reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+                    || reason == ApplicationExitInfo.REASON_ANR
+                    || reason == ApplicationExitInfo.REASON_INITIALIZATION_FAILURE;
+            // A kill counts only if the game was on screen at the time.
+            boolean killed = (reason == ApplicationExitInfo.REASON_LOW_MEMORY
+                    || reason == ApplicationExitInfo.REASON_SIGNALED
+                    || reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE)
+                    && info.getImportance() <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
+            if (!failed && !killed) continue;
+            return info.getTimestamp() + "|reason=" + reason + " status=" + info.getStatus()
+                    + " importance=" + info.getImportance() + " rss=" + info.getRss() / 1024 + "MB"
+                    + "\nandroid=" + Build.VERSION.SDK_INT + " " + Build.MANUFACTURER + " " + Build.MODEL
+                    + "\n" + info.getDescription() + trace(info);
+        }
+        return "";
+    }
+
+    /** The library names and signal in a crash trace (a binary record for native crashes). */
+    private String trace(ApplicationExitInfo info) {
+        try (InputStream in = info.getTraceInputStream()) {
+            if (in == null) return "";
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0 && bytes.size() < 512 * 1024; ) bytes.write(buffer, 0, n);
+            Matcher found = Pattern.compile("[ -~]{4,160}")
+                    .matcher(new String(bytes.toByteArray(), StandardCharsets.ISO_8859_1));
+            Set<String> lines = new LinkedHashSet<>();
+            while (lines.size() < 25 && found.find()) {
+                String s = found.group();
+                if (s.contains(".so") || s.contains("SIG") || s.contains("Exception") || s.startsWith("  at ")) lines.add(s);
+            }
+            return lines.isEmpty() ? "" : "\n" + String.join("\n", lines);
+        } catch (Exception e) {
+            Log.w(TAG, "trace: " + e.getMessage());
+            return "";
+        }
     }
 
     private void onUi(Runnable task) {
