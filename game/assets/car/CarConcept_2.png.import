@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dgqbatkjbg3nj"
-path="res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.ctex"
+path.s3tc="res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.s3tc.ctex"
+path.etc2="res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0e1f428c1af5774373bd46c2a8f30842"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/car/CarConcept_2.png"
-dest_files=["res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.ctex"]
+dest_files=["res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.s3tc.ctex", "res://.godot/imported/CarConcept_2.png-13851f9292dbedd9dc4851140f372a45.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
